@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useCallback } from "react";
+import Link from "next/link";
 import { useSession } from "next-auth/react";
 import {
   ClipboardCopy,
@@ -12,6 +13,7 @@ import {
   Crown,
   Loader2,
   RefreshCw,
+  ReceiptText,
   Users,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
@@ -301,7 +303,7 @@ export function SubscribeClient({ user, socialProof }: SubscribeClientProps) {
         className="space-y-10 max-w-6xl mx-auto px-4 py-12"
       >
         <div className="text-center mb-8">
-          <h1 className="text-3xl md:text-4xl font-bold mb-4">赞助方案</h1>
+          <h1 className="text-3xl md:text-4xl font-bold mb-4">订阅方案</h1>
           {/* <p className="text-base-content/60 text-lg max-w-2xl mx-auto">
             解锁全部播客学习功能，体验无限制的沉浸式学习。
           </p> */}
@@ -415,13 +417,22 @@ export function SubscribeClient({ user, socialProof }: SubscribeClientProps) {
                 。会员有效期自支付成功之时起算。若用户在现有会员有效期内再次购买任何订阅方案，新的有效期将在当前剩余时间基础上进行对应天数的累加。
               </p>
             </div>
-            <button
-              onClick={handleCopyUID}
-              className="flex-shrink-0 bg-white hover:bg-ink-100 text-ink-950 px-4 py-2.5 rounded-xl font-bold text-xs flex items-center gap-2 transition active:scale-95 shadow cursor-pointer"
-            >
-              <ClipboardCopy className="w-4 h-4 text-ink-700" />
-              {copied ? "已复制到剪贴板！" : "复制专属 UID"}
-            </button>
+            <div className="flex flex-wrap sm:flex-col items-center justify-center gap-2.5 flex-shrink-0">
+              <button
+                onClick={handleCopyUID}
+                className="bg-white hover:bg-ink-100 text-ink-950 px-4 py-2.5 rounded-xl font-bold text-xs flex items-center gap-2 transition active:scale-95 shadow cursor-pointer"
+              >
+                <ClipboardCopy className="w-4 h-4 text-ink-700" />
+                {copied ? "已复制到剪贴板！" : "复制专属 UID"}
+              </button>
+              <Link
+                href="/auth/subscribe/orders"
+                className="bg-ink-800 hover:bg-ink-700 text-ink-100 border border-ink-700 px-4 py-2.5 rounded-xl font-bold text-xs flex items-center gap-2 transition active:scale-95 shadow"
+              >
+                <ReceiptText className="w-4 h-4 text-accent-400" />
+                查看订单记录
+              </Link>
+            </div>
           </div>
         ) : (
           <div className="bg-accent-50 dark:bg-accent-950/20 border border-accent-200 dark:border-accent-900/30 rounded-xl p-5 shadow-sm flex flex-col md:flex-row items-center justify-between gap-4">
