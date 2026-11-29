@@ -8,6 +8,7 @@ import {
   loadAndroidReleaseRawConfig,
   normalizeSha256,
   resolveAndroidReleaseResponse,
+  resolvePublicOrigin,
 } from "../lib/android-release.ts";
 
 let failed = 0;
@@ -172,6 +173,43 @@ assert(
     resolvedPublicCdn.apkUrl ===
       "https://cdn.wxkzd.com/releases/yuanlu-v1.1.0-release.apk",
   "自定义 CDN 公网 URL 原样返回",
+);
+
+console.log("━━━ 四、同域流式下载代理与公网 Origin 解析 ━━━");
+const resolvedViaProxy = await resolveAndroidReleaseResponse(envCfg, {
+  signOssKey: async () => "should-not-use-default-oss-public-url",
+  signOssUrl: async (url) => url,
+  downloadBaseUrl: "https://www.wxkzd.com/",
+});
+assert(
+  resolvedViaProxy !== null &&
+    resolvedViaProxy.apkUrl ===
+      "https://www.wxkzd.com/api/mobile/v1/app/download?versionCode=2",
+  "提供 downloadBaseUrl 时 OSS APK 自动切至同域流式下载路由（规避 ApkDownloadForbidden）",
+);
+
+const originFromProxyHeaders = resolvePublicOrigin(
+  (name) =>
+    ({
+      "x-forwarded-host": "www.wxkzd.com",
+      "x-forwarded-proto": "http",
+    })[name],
+  "http://127.0.0.1:3000",
+  {},
+);
+assert(
+  originFromProxyHeaders === "https://www.wxkzd.com",
+  "公网域名经 HTTPS 加速网关强制解析为 https://www.wxkzd.com",
+);
+
+const originLocal = resolvePublicOrigin(
+  (name) => ({ host: "127.0.0.1:3000" })[name],
+  "http://127.0.0.1:3000",
+  {},
+);
+assert(
+  originLocal === "http://127.0.0.1:3000",
+  "本地联调保留 http://127.0.0.1:3000",
 );
 
 if (failed > 0) {

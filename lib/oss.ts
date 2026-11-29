@@ -110,6 +110,35 @@ export async function deleteObject(fileName: string) {
 }
 
 /**
+ * 服务端鉴权流式读取 OSS 对象（用于同域流式分发 APK 等受默认公网域名策略限制的文件）。
+ * 支持 Range 请求头透传。
+ */
+export async function getObjectStream(
+  objectKey: string,
+  options?: { range?: string },
+): Promise<{
+  stream: NodeJS.ReadableStream;
+  status: number;
+  headers: Record<string, string | string[] | undefined>;
+}> {
+  const reqHeaders: Record<string, string> = {};
+  if (options?.range) {
+    reqHeaders.Range = options.range;
+  }
+  const result = await getClient().getStream(objectKey, {
+    headers: Object.keys(reqHeaders).length > 0 ? reqHeaders : undefined,
+  });
+  return {
+    stream: result.stream,
+    status: result.res.status || 200,
+    headers: (result.res.headers ?? {}) as Record<
+      string,
+      string | string[] | undefined
+    >,
+  };
+}
+
+/**
  * 从完整 OSS URL 中提取对象 key（"https://bucket.oss-cn-hangzhou.aliyuncs.com/yuanlu/speech/..."
  * → "yuanlu/speech/..."）。已是相对 key（无协议头）则原样返回。
  * speech_recognition 落库的 userAudioUrl/detailUrl 是上传返回的完整 URL，

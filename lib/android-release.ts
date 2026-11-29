@@ -184,6 +184,53 @@ function parseRecordToConfig(
   };
 }
 
+const LOCAL_HOST_RE = /^(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])(?::\d+)?$/i;
+
+/**
+ * 从反向代理请求头解析对外公网 Origin（适配 HTTPS 加速网关 / Nginx）：
+ * 优先取 x-forwarded-host / host；公网域名默认 https，本地调试保留 http。
+ */
+export function resolvePublicOrigin(
+  getHeader: (name: string) => string | null | undefined,
+  fallbackOrigin: string,
+  env: Record<string, string | undefined> = process.env,
+): string {
+  const rawHost = (getHeader("x-forwarded-host") || getHeader("host") || "")
+    .split(",")[0]
+    .trim();
+
+  if (rawHost) {
+    const isLocal = LOCAL_HOST_RE.test(rawHost);
+    const rawProto = (getHeader("x-forwarded-proto") || "")
+      .split(",")[0]
+      .trim()
+      .toLowerCase();
+    const proto =
+      rawProto === "http" || rawProto === "https"
+        ? isLocal
+          ? rawProto
+          : "https"
+        : isLocal
+          ? "http"
+          : "https";
+    return `${proto}://${rawHost}`;
+  }
+
+  const envBase = (
+    env.APP_PUBLIC_BASE_URL ||
+    env.NEXT_PUBLIC_APP_URL ||
+    env.NEXTAUTH_URL ||
+    ""
+  )
+    .trim()
+    .replace(/\/+$/, "");
+  if (envBase && /^https?:\/\//i.test(envBase)) {
+    return envBase;
+  }
+
+  return fallbackOrigin.replace(/\/+$/, "");
+}
+
 /**
  * 判断 URL 是否为尚未签名的阿里云 OSS 私有直链（需动态签发临时访问凭证）。
  */
@@ -202,24 +249,31 @@ export function isUnsignedAliyunOssUrl(url: string): boolean {
 
 /**
  * 将原始发布配置解析为返回给 Android 客户端的版本响应：
- * - 若配置了 apkOssKey（例如 yuanlu/releases/android/yuanlu-v1.1.0-release.apk），调用 OSS 签名生成临时 HTTPS 下载地址；
- * - 若配置了未签名的阿里云 OSS 完整 URL 且未标记 apkPublicRead=true，自动签发临时访问 URL；
- * - 其他公网/CDN URL 原样返回。
+ * - 若配置了非默认 OSS 域名的公网/CDN URL（apkUrl 且非 *.aliyuncs.com），原样返回；
+ * - 若配置了 apkOssKey 或默认 OSS 域名地址，且提供了 downloadBaseUrl，则返回同域流式下载接口
+ *   `${downloadBaseUrl}/api/mobile/v1/app/download?versionCode=...`（避免阿里云默认 OSS 域名公网下载 .apk 触发 400 ApkDownloadForbidden）；
+ * - 若未提供 downloadBaseUrl（向后兼容单测/直签场景），回落至 OSS 临时签名链接。
  */
 export async function resolveAndroidReleaseResponse(
   raw: AndroidReleaseRawConfig | null,
   deps: {
     signOssKey: SignOssKeyFn;
     signOssUrl: SignOssUrlFn;
+    downloadBaseUrl?: string;
     ttlSeconds?: number;
   },
 ): Promise<AndroidReleaseResponseData | null> {
   if (!raw) return null;
 
   const ttl = deps.ttlSeconds ?? DEFAULT_SIGNED_URL_TTL_SECONDS;
+  const base = deps.downloadBaseUrl?.trim().replace(/\/+$/, "") || "";
   let resolvedUrl = "";
 
-  if (raw.apkOssKey) {
+  if (raw.apkUrl && !isUnsignedAliyunOssUrl(raw.apkUrl)) {
+    resolvedUrl = raw.apkUrl;
+  } else if (base && (raw.apkOssKey || raw.apkUrl)) {
+    resolvedUrl = `${base}/api/mobile/v1/app/download?versionCode=${raw.latestVersionCode}`;
+  } else if (raw.apkOssKey) {
     resolvedUrl = await deps.signOssKey(raw.apkOssKey, ttl);
   } else if (raw.apkUrl) {
     if (!raw.apkPublicRead && isUnsignedAliyunOssUrl(raw.apkUrl)) {

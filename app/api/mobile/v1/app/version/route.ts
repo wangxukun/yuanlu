@@ -3,6 +3,7 @@ import { generateSignatureUrl, signOssHttpUrl } from "@/lib/oss";
 import {
   loadAndroidReleaseRawConfig,
   resolveAndroidReleaseResponse,
+  resolvePublicOrigin,
 } from "@/lib/android-release";
 
 export const dynamic = "force-dynamic";
@@ -10,7 +11,8 @@ export const dynamic = "force-dynamic";
 /**
  * GET /api/mobile/v1/app/version?platform=android&currentVersionCode=1
  * 公开版本检查接口（未登录游客冷启动亦可调用）。
- * 发布包存放于阿里云 OSS，私有桶由服务端现签 1 小时有效 HTTPS 下载链接返回。
+ * OSS 托管的 APK 通过同域流式下载接口 `/api/mobile/v1/app/download` 分发，
+ * 复用站点现有 HTTPS 网关，规避阿里云 OSS 默认公网域名对 .apk 的 400 限制。
  */
 export async function GET(request: NextRequest) {
   const platform = (request.nextUrl.searchParams.get("platform") || "android")
@@ -26,9 +28,14 @@ export async function GET(request: NextRequest) {
 
   try {
     const raw = loadAndroidReleaseRawConfig();
+    const downloadBaseUrl = resolvePublicOrigin(
+      (name) => request.headers.get(name),
+      request.nextUrl.origin,
+    );
     const data = await resolveAndroidReleaseResponse(raw, {
       signOssKey: (key, ttl) => generateSignatureUrl(key, ttl),
       signOssUrl: (url, ttl) => signOssHttpUrl(url, ttl),
+      downloadBaseUrl,
       ttlSeconds: 3600,
     });
 

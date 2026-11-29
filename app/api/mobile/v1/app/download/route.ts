@@ -1,0 +1,88 @@
+import { Readable } from "node:stream";
+import { NextRequest, NextResponse } from "next/server";
+import { extractOssKey, getObjectStream } from "@/lib/oss";
+import { loadAndroidReleaseRawConfig } from "@/lib/android-release";
+
+export const dynamic = "force-dynamic";
+export const runtime = "nodejs";
+
+/**
+ * GET /api/mobile/v1/app/download
+ * 通过 ali-oss 服务端鉴权流式读取阿里云 OSS 上的最新 Android APK 并透传给客户端。
+ * - 不落应用服务器磁盘，支持 Range / Content-Length；
+ * - Cache-Control: no-transform 防止网关压缩篡改 APK 字节导致 SHA-256 校验失败。
+ */
+export async function GET(request: NextRequest) {
+  try {
+    const raw = loadAndroidReleaseRawConfig();
+    if (!raw) {
+      return NextResponse.json(
+        { success: false, error: "暂无可下载的安装包" },
+        { status: 404, headers: { "Cache-Control": "no-store" } },
+      );
+    }
+
+    const ossKey =
+      raw.apkOssKey || (raw.apkUrl ? extractOssKey(raw.apkUrl) : null);
+    if (!ossKey) {
+      return NextResponse.json(
+        { success: false, error: "未配置安装包 OSS 路径" },
+        { status: 404, headers: { "Cache-Control": "no-store" } },
+      );
+    }
+
+    const range = request.headers.get("range") ?? undefined;
+    const {
+      stream,
+      status,
+      headers: ossHeaders,
+    } = await getObjectStream(ossKey, { range });
+
+    const safeVersion = raw.latestVersionName.replace(/[^A-Za-z0-9._-]/g, "_");
+    const downloadFileName = `yuanlu-v${safeVersion}-release.apk`;
+
+    const respHeaders = new Headers();
+    respHeaders.set("Content-Type", "application/vnd.android.package-archive");
+    respHeaders.set(
+      "Content-Disposition",
+      `attachment; filename="${downloadFileName}"`,
+    );
+    respHeaders.set("Accept-Ranges", "bytes");
+    respHeaders.set("Cache-Control", "no-store, no-transform");
+
+    const contentLength = ossHeaders["content-length"];
+    if (typeof contentLength === "string" && contentLength) {
+      respHeaders.set("Content-Length", contentLength);
+    } else if (status === 200 && raw.fileSizeBytes > 0) {
+      respHeaders.set("Content-Length", String(raw.fileSizeBytes));
+    }
+
+    const contentRange = ossHeaders["content-range"];
+    if (typeof contentRange === "string" && contentRange) {
+      respHeaders.set("Content-Range", contentRange);
+    }
+
+    const etag = ossHeaders["etag"];
+    if (typeof etag === "string" && etag) {
+      respHeaders.set("ETag", etag);
+    }
+
+    // 取消连接时销毁上游 OSS 流，防止句柄泄漏
+    const nodeStream = stream as Readable;
+    request.signal.addEventListener("abort", () => {
+      if (!nodeStream.destroyed) nodeStream.destroy();
+    });
+
+    const webStream = Readable.toWeb(nodeStream) as ReadableStream<Uint8Array>;
+    return new NextResponse(webStream, {
+      status,
+      headers: respHeaders,
+    });
+  } catch (error) {
+    console.error("[GET /api/mobile/v1/app/download] error:", error);
+    return NextResponse.json(
+      { success: false, error: "安装包下载失败，请稍后重试" },
+      { status: 502, headers: { "Cache-Control": "no-store" } },
+    );
+  }
+}
