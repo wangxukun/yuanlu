@@ -24,22 +24,26 @@ const VALID_SHA =
   "a1b2c3d4e5f60718293a4b5c6d7e8f90123456789abcdef0123456789abcdef0";
 
 console.log("━━━ 一、环境变量与清单解析 ━━━");
+const noFileDeps = { fileExists: () => false };
 assert(
-  loadAndroidReleaseRawConfig({}) === null,
-  "未配置任何版本信息时返回 null",
+  loadAndroidReleaseRawConfig({}, noFileDeps) === null,
+  "未配置任何版本信息且无清单文件时返回 null",
 );
 
-const envCfg = loadAndroidReleaseRawConfig({
-  ANDROID_LATEST_VERSION_CODE: "2",
-  ANDROID_LATEST_VERSION_NAME: "1.1.0",
-  ANDROID_MIN_SUPPORTED_VERSION_CODE: "1",
-  ANDROID_FORCE_UPDATE: "false",
-  ANDROID_RELEASE_NOTES: "1. 新增应用内检查更新\\n2. 优化播放体验",
-  ANDROID_APK_OSS_KEY: "yuanlu/releases/android/yuanlu-v1.1.0-release.apk",
-  ANDROID_APK_SHA256: VALID_SHA.toUpperCase(),
-  ANDROID_APK_SIZE_BYTES: "18782635",
-  ANDROID_RELEASE_PUBLISHED_AT: "2026-11-29T14:00:00.000Z",
-});
+const envCfg = loadAndroidReleaseRawConfig(
+  {
+    ANDROID_LATEST_VERSION_CODE: "2",
+    ANDROID_LATEST_VERSION_NAME: "1.1.0",
+    ANDROID_MIN_SUPPORTED_VERSION_CODE: "1",
+    ANDROID_FORCE_UPDATE: "false",
+    ANDROID_RELEASE_NOTES: "1. 新增应用内检查更新\\n2. 优化播放体验",
+    ANDROID_APK_OSS_KEY: "yuanlu/releases/android/yuanlu-v1.1.0-release.apk",
+    ANDROID_APK_SHA256: VALID_SHA.toUpperCase(),
+    ANDROID_APK_SIZE_BYTES: "18782635",
+    ANDROID_RELEASE_PUBLISHED_AT: "2026-11-29T14:00:00.000Z",
+  },
+  noFileDeps,
+);
 
 assert(envCfg !== null, "合法环境变量解析成功");
 assert(envCfg.latestVersionCode === 2, "versionCode 解析为整数 2");
@@ -54,7 +58,9 @@ assert(envCfg.fileSizeBytes === 18782635, "fileSizeBytes 解析为整数");
 
 assert(normalizeSha256("not-a-sha") === "", "非法 sha256 被过滤为空串");
 
-console.log("━━━ 二、JSON 清单文件优先于环境变量 ━━━");
+console.log(
+  "━━━ 二、JSON 清单文件优先于环境变量（含默认 config/android-version.json）━━━",
+);
 const fileCfg = loadAndroidReleaseRawConfig(
   {
     ANDROID_VERSION_MANIFEST_PATH: "/fake/android-version.json",
@@ -62,17 +68,19 @@ const fileCfg = loadAndroidReleaseRawConfig(
     ANDROID_LATEST_VERSION_NAME: "1.1.0",
     ANDROID_APK_OSS_KEY: "old.apk",
   },
-  () =>
-    JSON.stringify({
-      versionCode: 3,
-      versionName: "1.2.0",
-      forceUpdate: true,
-      minSupportedVersionCode: 2,
-      releaseNotes: "重大安全更新",
-      apkOssKey: "yuanlu/releases/android/yuanlu-v1.2.0-release.apk",
-      sha256: VALID_SHA,
-      fileSizeBytes: 19000000,
-    }),
+  {
+    readFileText: () =>
+      JSON.stringify({
+        versionCode: 3,
+        versionName: "1.2.0",
+        forceUpdate: true,
+        minSupportedVersionCode: 2,
+        releaseNotes: "重大安全更新",
+        apkOssKey: "yuanlu/releases/android/yuanlu-v1.2.0-release.apk",
+        sha256: VALID_SHA,
+        fileSizeBytes: 19000000,
+      }),
+  },
 );
 assert(
   fileCfg !== null && fileCfg.latestVersionCode === 3,
@@ -80,6 +88,17 @@ assert(
 );
 assert(fileCfg.forceUpdate === true, "清单文件 forceUpdate=true 生效");
 assert(fileCfg.minSupportedVersionCode === 2, "minSupportedVersionCode=2 生效");
+
+const defaultRepoManifest = loadAndroidReleaseRawConfig({});
+assert(
+  defaultRepoManifest !== null &&
+    defaultRepoManifest.latestVersionCode === 2 &&
+    defaultRepoManifest.latestVersionName === "1.1.0" &&
+    defaultRepoManifest.apkOssKey ===
+      "yuanlu/releases/android/yuanlu-v1.1.0-release.apk" &&
+    defaultRepoManifest.sha256.length === 64,
+  "默认自动加载仓库内 config/android-version.json (v1.1.0)",
+);
 
 console.log("━━━ 三、阿里云 OSS 私有桶自动签发临时 URL ━━━");
 assert(

@@ -43,6 +43,7 @@ function parseArgs(argv) {
     force: false,
     ossKey: "",
     dryRun: false,
+    writeManifest: false,
   };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
@@ -55,6 +56,7 @@ function parseArgs(argv) {
     else if (arg === "--force") result.force = true;
     else if (arg === "--ossKey") result.ossKey = argv[++i] || "";
     else if (arg === "--dry-run") result.dryRun = true;
+    else if (arg === "--write") result.writeManifest = true;
     else if (!arg.startsWith("--") && !result.apkPath) result.apkPath = arg;
   }
   return result;
@@ -132,15 +134,33 @@ async function main() {
     latestVersionName: args.versionName || "1.1.0",
     minSupportedVersionCode: args.minSupportedVersionCode || 1,
     forceUpdate: args.force,
-    releaseNotes: args.notes || "优化体验并修复已知问题",
+    releaseNotes: (args.notes || "优化体验并修复已知问题").replace(
+      /\\n/g,
+      "\n",
+    ),
     apkOssKey: ossKey,
     sha256,
     fileSizeBytes: stat.size,
     publishedAt,
   };
 
+  if (args.writeManifest) {
+    const manifestPath = path.resolve(
+      process.cwd(),
+      "config",
+      "android-version.json",
+    );
+    fs.mkdirSync(path.dirname(manifestPath), { recursive: true });
+    fs.writeFileSync(
+      manifestPath,
+      `${JSON.stringify(manifest, null, 2)}\n`,
+      "utf8",
+    );
+    console.log(`\n已写入清单文件: ${manifestPath}`);
+  }
+
   console.log(
-    "\n=== 方案 1：写入服务端 JSON 清单（配合 ANDROID_VERSION_MANIFEST_PATH，支持热更新不重启）===",
+    "\n=== 方案 A：服务端 JSON 清单（默认读取 config/android-version.json，亦可用 ANDROID_VERSION_MANIFEST_PATH 覆盖）===",
   );
   console.log(JSON.stringify(manifest, null, 2));
 

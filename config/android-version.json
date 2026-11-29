@@ -1,0 +1,11 @@
+{
+  "latestVersionCode": 2,
+  "latestVersionName": "1.1.0",
+  "minSupportedVersionCode": 1,
+  "forceUpdate": false,
+  "releaseNotes": "1. 新增应用内检查更新与一键升级\n2. 优化关于页与整体使用体验",
+  "apkOssKey": "yuanlu/releases/android/yuanlu-v1.1.0-release.apk",
+  "sha256": "cf0532d61311c435e2a742137f01d37331164d62f130358b2768a5c5c1c49676",
+  "fileSizeBytes": 18815483,
+  "publishedAt": "2026-11-29T14:36:36.769Z"
+}

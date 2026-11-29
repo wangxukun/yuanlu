@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import path from "node:path";
 
 export interface AndroidReleaseRawConfig {
   latestVersionCode: number;
@@ -82,20 +83,39 @@ function normalizeReleaseNotes(value: unknown): string {
   return value.replace(/\\n/g, "\n").trim();
 }
 
+export const DEFAULT_MANIFEST_RELATIVE_PATH = path.join(
+  "config",
+  "android-version.json",
+);
+
 /**
- * 从环境变量或可选 JSON 清单文件读取 Android 最新版本配置。
+ * 从 JSON 清单文件或环境变量读取 Android 最新版本配置。
  * 优先级：
- * 1. ANDROID_VERSION_MANIFEST_PATH 指向的服务器本地 JSON 文件（支持不重启热更新）
- * 2. 环境变量 ANDROID_LATEST_VERSION_CODE 等配置项
+ * 1. ANDROID_VERSION_MANIFEST_PATH 指定的外部 JSON 清单文件（支持不重启热更新）
+ * 2. 项目默认清单文件 config/android-version.json（存在即生效，改文件热更新不重启）
+ * 3. 环境变量 ANDROID_LATEST_VERSION_CODE 等配置项（兜底）
  * 未配置（versionCode <= 0 或缺少版本名/下载地址）返回 null。
  */
 export function loadAndroidReleaseRawConfig(
   env: Record<string, string | undefined> = process.env,
-  readFileText: (filePath: string) => string = (p) =>
-    fs.readFileSync(p, "utf8"),
+  deps: {
+    readFileText?: (filePath: string) => string;
+    fileExists?: (filePath: string) => boolean;
+    cwd?: string;
+  } = {},
 ): AndroidReleaseRawConfig | null {
-  const manifestPath = env.ANDROID_VERSION_MANIFEST_PATH?.trim();
-  if (manifestPath) {
+  const readFileText =
+    deps.readFileText ?? ((p: string) => fs.readFileSync(p, "utf8"));
+  const fileExists = deps.fileExists ?? ((p: string) => fs.existsSync(p));
+  const cwd = deps.cwd ?? process.cwd();
+
+  const explicitPath = env.ANDROID_VERSION_MANIFEST_PATH?.trim();
+  const candidatePaths = explicitPath
+    ? [explicitPath]
+    : [path.join(cwd, DEFAULT_MANIFEST_RELATIVE_PATH)];
+
+  for (const manifestPath of candidatePaths) {
+    if (!explicitPath && !fileExists(manifestPath)) continue;
     try {
       const raw = JSON.parse(readFileText(manifestPath)) as Record<
         string,
