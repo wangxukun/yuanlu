@@ -1,0 +1,228 @@
+import fs from "node:fs";
+
+export interface AndroidReleaseRawConfig {
+  latestVersionCode: number;
+  latestVersionName: string;
+  minSupportedVersionCode: number;
+  forceUpdate: boolean;
+  releaseNotes: string;
+  apkOssKey?: string;
+  apkUrl?: string;
+  apkPublicRead?: boolean;
+  sha256: string;
+  fileSizeBytes: number;
+  publishedAt?: string;
+}
+
+export interface AndroidReleaseResponseData {
+  platform: "android";
+  latestVersionCode: number;
+  latestVersionName: string;
+  minSupportedVersionCode: number;
+  forceUpdate: boolean;
+  releaseNotes: string;
+  apkUrl: string;
+  sha256: string;
+  fileSizeBytes: number;
+  publishedAt: string | null;
+}
+
+export type SignOssKeyFn = (
+  objectKey: string,
+  expireSeconds: number,
+) => Promise<string>;
+export type SignOssUrlFn = (
+  url: string,
+  expireSeconds: number,
+) => Promise<string | null>;
+
+const SHA256_HEX_RE = /^[0-9a-f]{64}$/;
+const DEFAULT_SIGNED_URL_TTL_SECONDS = 3600; // 1 hour
+
+function parsePositiveInt(value: unknown, fallback = 0): number {
+  if (typeof value === "number" && Number.isInteger(value) && value > 0) {
+    return value;
+  }
+  if (typeof value === "string" && value.trim() !== "") {
+    const parsed = Number.parseInt(value.trim(), 10);
+    if (Number.isInteger(parsed) && parsed > 0) return parsed;
+  }
+  return fallback;
+}
+
+function parseNonNegativeInt(value: unknown, fallback = 0): number {
+  if (typeof value === "number" && Number.isInteger(value) && value >= 0) {
+    return value;
+  }
+  if (typeof value === "string" && value.trim() !== "") {
+    const parsed = Number.parseInt(value.trim(), 10);
+    if (Number.isInteger(parsed) && parsed >= 0) return parsed;
+  }
+  return fallback;
+}
+
+function parseBool(value: unknown): boolean {
+  if (typeof value === "boolean") return value;
+  if (typeof value === "string") {
+    const normalized = value.trim().toLowerCase();
+    return normalized === "true" || normalized === "1" || normalized === "yes";
+  }
+  return false;
+}
+
+export function normalizeSha256(value: unknown): string {
+  if (typeof value !== "string") return "";
+  const normalized = value.trim().toLowerCase();
+  return SHA256_HEX_RE.test(normalized) ? normalized : "";
+}
+
+function normalizeReleaseNotes(value: unknown): string {
+  if (typeof value !== "string") return "";
+  // Support escaped "\n" in single-line .env values
+  return value.replace(/\\n/g, "\n").trim();
+}
+
+/**
+ * 从环境变量或可选 JSON 清单文件读取 Android 最新版本配置。
+ * 优先级：
+ * 1. ANDROID_VERSION_MANIFEST_PATH 指向的服务器本地 JSON 文件（支持不重启热更新）
+ * 2. 环境变量 ANDROID_LATEST_VERSION_CODE 等配置项
+ * 未配置（versionCode <= 0 或缺少版本名/下载地址）返回 null。
+ */
+export function loadAndroidReleaseRawConfig(
+  env: Record<string, string | undefined> = process.env,
+  readFileText: (filePath: string) => string = (p) =>
+    fs.readFileSync(p, "utf8"),
+): AndroidReleaseRawConfig | null {
+  const manifestPath = env.ANDROID_VERSION_MANIFEST_PATH?.trim();
+  if (manifestPath) {
+    try {
+      const raw = JSON.parse(readFileText(manifestPath)) as Record<
+        string,
+        unknown
+      >;
+      const parsed = parseRecordToConfig(raw);
+      if (parsed) return parsed;
+    } catch (err) {
+      console.error(
+        "[android-release] failed to load manifest file:",
+        manifestPath,
+        err,
+      );
+    }
+  }
+
+  return parseRecordToConfig({
+    latestVersionCode: env.ANDROID_LATEST_VERSION_CODE,
+    latestVersionName: env.ANDROID_LATEST_VERSION_NAME,
+    minSupportedVersionCode: env.ANDROID_MIN_SUPPORTED_VERSION_CODE,
+    forceUpdate: env.ANDROID_FORCE_UPDATE,
+    releaseNotes: env.ANDROID_RELEASE_NOTES,
+    apkOssKey: env.ANDROID_APK_OSS_KEY,
+    apkUrl: env.ANDROID_APK_URL,
+    apkPublicRead: env.ANDROID_APK_PUBLIC_READ,
+    sha256: env.ANDROID_APK_SHA256,
+    fileSizeBytes: env.ANDROID_APK_SIZE_BYTES,
+    publishedAt: env.ANDROID_RELEASE_PUBLISHED_AT,
+  });
+}
+
+function parseRecordToConfig(
+  raw: Record<string, unknown>,
+): AndroidReleaseRawConfig | null {
+  const latestVersionCode = parsePositiveInt(
+    raw.latestVersionCode ?? raw.versionCode,
+    0,
+  );
+  const latestVersionName =
+    typeof (raw.latestVersionName ?? raw.versionName) === "string"
+      ? String(raw.latestVersionName ?? raw.versionName).trim()
+      : "";
+  const apkOssKey =
+    typeof raw.apkOssKey === "string" ? raw.apkOssKey.trim() : "";
+  const apkUrl = typeof raw.apkUrl === "string" ? raw.apkUrl.trim() : "";
+
+  if (latestVersionCode <= 0 || !latestVersionName || (!apkOssKey && !apkUrl)) {
+    return null;
+  }
+
+  return {
+    latestVersionCode,
+    latestVersionName,
+    minSupportedVersionCode: parsePositiveInt(raw.minSupportedVersionCode, 1),
+    forceUpdate: parseBool(raw.forceUpdate),
+    releaseNotes: normalizeReleaseNotes(raw.releaseNotes),
+    apkOssKey: apkOssKey || undefined,
+    apkUrl: apkUrl || undefined,
+    apkPublicRead: parseBool(raw.apkPublicRead),
+    sha256: normalizeSha256(raw.sha256),
+    fileSizeBytes: parseNonNegativeInt(raw.fileSizeBytes, 0),
+    publishedAt:
+      typeof raw.publishedAt === "string" && raw.publishedAt.trim() !== ""
+        ? raw.publishedAt.trim()
+        : undefined,
+  };
+}
+
+/**
+ * 判断 URL 是否为尚未签名的阿里云 OSS 私有直链（需动态签发临时访问凭证）。
+ */
+export function isUnsignedAliyunOssUrl(url: string): boolean {
+  try {
+    const parsed = new URL(url);
+    return (
+      parsed.hostname.endsWith(".aliyuncs.com") &&
+      !parsed.searchParams.has("Signature") &&
+      !parsed.searchParams.has("x-oss-signature")
+    );
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * 将原始发布配置解析为返回给 Android 客户端的版本响应：
+ * - 若配置了 apkOssKey（例如 yuanlu/releases/android/yuanlu-v1.1.0-release.apk），调用 OSS 签名生成临时 HTTPS 下载地址；
+ * - 若配置了未签名的阿里云 OSS 完整 URL 且未标记 apkPublicRead=true，自动签发临时访问 URL；
+ * - 其他公网/CDN URL 原样返回。
+ */
+export async function resolveAndroidReleaseResponse(
+  raw: AndroidReleaseRawConfig | null,
+  deps: {
+    signOssKey: SignOssKeyFn;
+    signOssUrl: SignOssUrlFn;
+    ttlSeconds?: number;
+  },
+): Promise<AndroidReleaseResponseData | null> {
+  if (!raw) return null;
+
+  const ttl = deps.ttlSeconds ?? DEFAULT_SIGNED_URL_TTL_SECONDS;
+  let resolvedUrl = "";
+
+  if (raw.apkOssKey) {
+    resolvedUrl = await deps.signOssKey(raw.apkOssKey, ttl);
+  } else if (raw.apkUrl) {
+    if (!raw.apkPublicRead && isUnsignedAliyunOssUrl(raw.apkUrl)) {
+      resolvedUrl = (await deps.signOssUrl(raw.apkUrl, ttl)) ?? raw.apkUrl;
+    } else {
+      resolvedUrl = raw.apkUrl;
+    }
+  }
+
+  if (!resolvedUrl || !/^https?:\/\//i.test(resolvedUrl)) {
+    return null;
+  }
+
+  return {
+    platform: "android",
+    latestVersionCode: raw.latestVersionCode,
+    latestVersionName: raw.latestVersionName,
+    minSupportedVersionCode: raw.minSupportedVersionCode,
+    forceUpdate: raw.forceUpdate,
+    releaseNotes: raw.releaseNotes,
+    apkUrl: resolvedUrl,
+    sha256: raw.sha256,
+    fileSizeBytes: raw.fileSizeBytes,
+    publishedAt: raw.publishedAt ?? null,
+  };
+}
