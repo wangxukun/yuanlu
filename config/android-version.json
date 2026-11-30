@@ -3,9 +3,9 @@
   "latestVersionName": "1.1.0",
   "minSupportedVersionCode": 1,
   "forceUpdate": false,
-  "releaseNotes": "1. 新增应用内检查更新与一键升级\n2. 优化关于页与整体使用体验",
+  "releaseNotes": "1. 全新升级全屏播放器界面与下滑关闭体验\n2. 优化精听模式字幕定位、单例管理与点词查词\n3. 新增应用内检查更新与一键升级",
   "apkOssKey": "yuanlu/releases/android/yuanlu-v1.1.0-release.apk",
-  "sha256": "c877aa4a742369a53db3df073e64a0cdbdd20a6ecdaf2b2673d932d9f929d9f3",
-  "fileSizeBytes": 18815483,
-  "publishedAt": "2026-11-29T16:16:50.481Z"
+  "sha256": "4b2876d2691ae472d41d12e6182a87615cc2e0b960f3fc653203101bdbf3bfd7",
+  "fileSizeBytes": 18831867,
+  "publishedAt": "2026-11-30T14:57:58.201Z"
 }
