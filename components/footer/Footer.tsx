@@ -24,6 +24,13 @@ export default function Footer() {
             </a>
             <div className="hidden lg:block w-px h-3 bg-base-300"></div>
             <Link
+              href="/download"
+              className="hover:text-primary-600 dark:hover:text-primary-400 transition-colors font-medium"
+            >
+              下载 App
+            </Link>
+            <div className="hidden lg:block w-px h-3 bg-base-300"></div>
+            <Link
               href="/contact"
               className="hover:text-primary-600 dark:hover:text-primary-400 transition-colors font-medium"
             >

@@ -9,7 +9,7 @@ import NotificationBell from "@/components/header/NotificationBell";
 import SearchBar from "@/components/header/SearchBar";
 import Image from "next/image";
 import Link from "next/link";
-import { Menu } from "lucide-react";
+import { Menu, Smartphone } from "lucide-react";
 
 export default function Header() {
   const { status } = useSession();
@@ -49,6 +49,14 @@ export default function Header() {
 
         <div className="flex items-center gap-4">
           <div className="flex items-center gap-2">
+            <Link
+              href="/download"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs sm:text-sm font-semibold text-primary-700 dark:text-primary-300 bg-primary-600/10 dark:bg-primary-400/10 hover:bg-primary-600/20 dark:hover:bg-primary-400/20 transition-colors whitespace-nowrap"
+              title="下载远路播客 Android App"
+            >
+              <Smartphone className="w-4 h-4 shrink-0" aria-hidden />
+              <span>下载 App</span>
+            </Link>
             {status === "authenticated" && <NotificationBell />}
             <ThemeSwitcher />
             <LoginHomeBtn />

@@ -15,9 +15,10 @@ import { Megaphone, X } from "lucide-react";
 const ANNOUNCEMENT_ENABLED = true;
 
 const ANNOUNCEMENT = {
-  id: "weapp-recovery-2026-11",
-  text: "远路播客微信小程序已恢复上线：账号与会员权益互通",
-  href: "/app",
+  id: "android-app-launch-2026-11",
+  text: "远路播客 Android App 正式发布：支持离线缓存、双语精听与 AI 语音评测",
+  cta: "立即下载 →",
+  href: "/download",
 };
 const STORAGE_KEY = "yuanlu:announcement-dismissed";
 
@@ -47,7 +48,9 @@ export default function AnnouncementBanner() {
           className="truncate py-0.5 hover:underline"
         >
           {ANNOUNCEMENT.text}
-          <span className="ml-1 font-bold whitespace-nowrap">查看详情 →</span>
+          <span className="ml-1 font-bold whitespace-nowrap">
+            {ANNOUNCEMENT.cta}
+          </span>
         </Link>
         <button
           onClick={dismiss}

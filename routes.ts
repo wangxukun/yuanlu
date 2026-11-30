@@ -13,6 +13,7 @@ export const publicRoutes = [
   "/series/:id",
   "/contact",
   "/app", // 小程序上线公告落地页(全站广播 targetUrl 指向这里,须可匿名访问)
+  "/download", // Android App 官网下载页(须可匿名访问)
   "/auth/user-agreement",
   "/auth/privacy-policy",
   "/auth/subscription-agreement",

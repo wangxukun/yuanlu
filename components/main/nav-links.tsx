@@ -4,11 +4,12 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import clsx from "clsx";
-import { Compass, Home, type LucideIcon } from "lucide-react";
+import { Compass, Home, Smartphone, type LucideIcon } from "lucide-react";
 
 const links: { name: string; href: string; icon: LucideIcon }[] = [
   { name: "主页", href: "/home", icon: Home },
   { name: "发现", href: "/discover", icon: Compass },
+  { name: "下载 App", href: "/download", icon: Smartphone },
 ];
 
 export default function NavLinks() {
