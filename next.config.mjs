@@ -19,6 +19,12 @@ const nextConfig = {
     ],
   },
   productionBrowserSourceMaps: false,
+  serverExternalPackages: ["ali-oss"],
+  typescript: {
+    // 生产 ECS 部署前已由 GitHub Actions (16GB RAM) 执行完整 `npx tsc --noEmit`，
+    // 仅在 deploy-prod 显式传入 SKIP_NEXT_TYPECHECK=1 时跳过 ECS 端重复类型检查以防 OOM。
+    ignoreBuildErrors: process.env.SKIP_NEXT_TYPECHECK === "1",
+  },
   experimental: {
     webpackMemoryOptimizations: true,
     webpackBuildWorker: false,

@@ -37,6 +37,12 @@ jobs:
         run: npm install
         # 运行 `npm install` 命令安装项目依赖
 
+      - name: Generate Prisma Client
+        run: npx prisma generate
+
+      - name: TypeScript typecheck
+        run: npx tsc --noEmit
+
       - name: Run tests
         run: npm test
         # 执行 `npm test` 命令来运行所有单元测试，确保代码的正确性。
@@ -163,7 +169,7 @@ jobs:
             git pull origin  master && 
             npm install && 
             npx prisma generate && 
-            NODE_OPTIONS='--max-old-space-size=1536' npm run build && 
+            SKIP_NEXT_TYPECHECK=1 NODE_OPTIONS='--max-old-space-size=1536' npm run build && 
             # 添加构建验证
             if [ -d '.next' ]; then
               pm2 restart yuanlu --update-env || pm2 start npm --name "yuanlu" -- start
