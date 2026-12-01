@@ -1,24 +1,62 @@
 export type AndroidDownloadSource = "web" | "in_app" | "direct";
 export type VisitorPlatform = "android" | "wxapp" | "web";
 
-const RANGE_START_ZERO_RE = /^bytes\s*=\s*0-(\d*)/i;
+const SINGLE_BYTE_PROBE_RE = /^bytes\s*=\s*0\s*-\s*0$/i;
+const SUFFIX_RANGE_RE = /^bytes\s*=\s*-\d+$/i;
+const VALID_RANGE_RE = /^bytes\s*=\s*\d+\s*-\s*\d*$/i;
+
+export const DEFAULT_DOWNLOAD_DEDUP_WINDOW_MS = 60_000;
+const MAX_DEDUP_ENTRIES = 2000;
 
 /**
- * Determine whether an APK download HTTP request should be counted as a download.
- * - Full requests (no Range header) are counted.
- * - Multi-part / resumable downloads are counted only on the first chunk starting at byte 0,
- *   excluding 1-byte probe requests (e.g. `bytes=0-0`) and subsequent chunks (`bytes=1024-...`).
+ * Determine whether a GET APK download request carries a real download payload
+ * rather than a 1-byte/suffix metadata probe.
+ *
+ * Multi-part / resumable downloads (including `bytes=0-0` probe followed by
+ * `bytes=1-<end>` resume, or concurrent range chunks) are deduplicated per
+ * (ip, versionCode) via `createDownloadDeduper` instead of hard-requiring offset 0.
  */
 export function shouldCountApkDownload(rangeHeader?: string | null): boolean {
   if (!rangeHeader || !rangeHeader.trim()) return true;
   const firstSpec = rangeHeader.split(",")[0].trim();
-  const match = RANGE_START_ZERO_RE.exec(firstSpec);
-  if (!match) return false;
-  const endStr = match[1];
-  if (!endStr) return true; // open-ended: bytes=0-
-  const endByte = Number.parseInt(endStr, 10);
-  return Number.isFinite(endByte) && endByte >= 1;
+  if (SINGLE_BYTE_PROBE_RE.test(firstSpec)) return false;
+  if (SUFFIX_RANGE_RE.test(firstSpec)) return false;
+  return VALID_RANGE_RE.test(firstSpec);
 }
+
+/**
+ * Build a short-window deduplicator keyed by `${ip}|${versionCode}` so concurrent
+ * range threads and immediate retries from the same client count once.
+ */
+export function createDownloadDeduper(
+  windowMs: number = DEFAULT_DOWNLOAD_DEDUP_WINDOW_MS,
+) {
+  const recent = new Map<string, number>();
+
+  function prune(nowMs: number) {
+    if (recent.size <= MAX_DEDUP_ENTRIES) return;
+    for (const [k, ts] of recent) {
+      if (nowMs - ts >= windowMs) {
+        recent.delete(k);
+      }
+    }
+  }
+
+  return function shouldRecord(
+    key: string,
+    nowMs: number = Date.now(),
+  ): boolean {
+    const prev = recent.get(key);
+    if (prev !== undefined && nowMs - prev < windowMs) {
+      return false;
+    }
+    recent.set(key, nowMs);
+    prune(nowMs);
+    return true;
+  };
+}
+
+export const shouldRecordDownloadNow = createDownloadDeduper();
 
 /**
  * Resolve normalized download source from explicit query param, Referer, or User-Agent.

@@ -5,6 +5,7 @@
  */
 import {
   classifyVisitorPlatform,
+  createDownloadDeduper,
   resolveDownloadSource,
   shouldCountApkDownload,
 } from "../core/stats/android-download.ts";
@@ -20,31 +21,53 @@ function assert(cond, msg) {
   }
 }
 
-console.log("━━━ 一、APK 下载 Range 分片防重判断 ━━━");
+console.log("━━━ 一、APK 下载 Range 有效载荷判断与 60s 防重 ━━━");
 assert(
   shouldCountApkDownload(undefined) === true,
-  "无 Range 头（完整下载）计 1 次",
+  "无 Range 头（完整下载）可进入计数",
 );
-assert(shouldCountApkDownload("") === true, "空 Range 头计 1 次");
+assert(shouldCountApkDownload("") === true, "空 Range 头可进入计数");
 assert(
   shouldCountApkDownload("bytes=0-") === true,
-  "开放首片 bytes=0- 计 1 次",
+  "开放首片 bytes=0- 可进入计数",
 );
 assert(
   shouldCountApkDownload("bytes=0-1048575") === true,
-  "分片下载首片 bytes=0-1048575 计 1 次",
+  "分片下载首片 bytes=0-1048575 可进入计数",
 );
 assert(
   shouldCountApkDownload("bytes=0-0") === false,
   "单字节探测请求 bytes=0-0 不计入下载",
 );
 assert(
-  shouldCountApkDownload("bytes=1048576-2097151") === false,
-  "后续续传分片 bytes=1048576-2097151 不重复计入",
+  shouldCountApkDownload("bytes=1-18831866") === true,
+  "探测后从第 1 字节续传 bytes=1-18831866 可进入计数（防漏计）",
+);
+assert(
+  shouldCountApkDownload("bytes=1048576-2097151") === true,
+  "多线程分片 bytes=1048576-2097151 交由 60s 滑窗去重处理",
 );
 assert(
   shouldCountApkDownload("bytes=-500") === false,
   "后缀范围请求 bytes=-500 不计入下载",
+);
+
+const dedup = createDownloadDeduper(60_000);
+const t0 = 1_700_000_000_000;
+assert(dedup("1.2.3.4|2", t0) === true, "同 IP 同版本首条有效请求计 1 次");
+assert(
+  dedup("1.2.3.4|2", t0 + 100) === false &&
+    dedup("1.2.3.4|2", t0 + 59_999) === false,
+  "同 IP 同版本 60s 内并发分片/续传不重复计入",
+);
+assert(
+  dedup("1.2.3.4|2", t0 + 60_000) === true,
+  "同 IP 同版本超过 60s 再次下载重新计 1 次",
+);
+assert(
+  dedup("5.6.7.8|2", t0 + 100) === true &&
+    dedup("1.2.3.4|3", t0 + 100) === true,
+  "不同 IP 或不同版本号各自独立计数",
 );
 
 console.log("━━━ 二、下载来源归因解析 ━━━");
