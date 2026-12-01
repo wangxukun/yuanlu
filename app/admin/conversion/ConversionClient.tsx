@@ -8,6 +8,10 @@ import {
   Lock,
   Crown,
   ArrowRight,
+  Download,
+  Smartphone,
+  MessageCircle,
+  Globe,
 } from "lucide-react";
 import {
   ResponsiveContainer,
@@ -25,6 +29,7 @@ import type {
   YearTrafficHeatmap,
   AcquisitionRow,
 } from "@/lib/actions/conversion-actions";
+import type { ClientPeriodAnalytics } from "@/core/stats/client-analytics.service";
 import {
   YearHeatmap,
   HEATMAP_PRIMARY_LEVELS,
@@ -37,6 +42,7 @@ const EVENT_LABELS: Record<string, string> = {
   TRIAL_REACHED: "练习触墙",
   PREMIUM_MODAL_OPEN: "弹窗打开",
   QUOTA_BLOCKED: "配额拦截",
+  ANDROID_APP_DOWNLOAD: "Android 下载",
 };
 
 const SOURCE_LABELS: Record<string, string> = {
@@ -68,6 +74,9 @@ const SOURCE_LABELS: Record<string, string> = {
   episode_audio_download: "音频下载",
   episode_practice: "剧集练习",
   exclusive_play: "专享播放（已停用）",
+  web: "网页下载页",
+  in_app: "应用内更新",
+  direct: "直链下载",
   unknown: "未标注来源",
 };
 
@@ -100,10 +109,12 @@ export default function ConversionClient({
   stats,
   yearTraffic,
   acquisition,
+  clientAnalytics,
 }: {
   stats: ConversionStats;
   yearTraffic: YearTrafficHeatmap;
   acquisition: AcquisitionRow[];
+  clientAnalytics: ClientPeriodAnalytics;
 }) {
   const summaryOf = (type: string) =>
     stats.summary.find((s) => s.eventType === type);
@@ -237,6 +248,143 @@ export default function ConversionClient({
             </div>
           </div>
         ))}
+      </div>
+
+      {/* 多端访问与 Android App 下载统计 */}
+      <div className="card bg-base-100 border border-base-200 shadow-sm">
+        <div className="card-body p-6 space-y-6">
+          <div>
+            <h2 className="card-title text-base font-black">
+              多端访问与 App 下载（近 {clientAnalytics.days} 天）
+            </h2>
+            <p className="text-xs opacity-50 mt-0.5">
+              访问人数按登录用户 ID + 去重游客 IP 统计（同 IP
+              已登录不重复计）；Android 下载已自动过滤断点续传分片
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
+            <div className="rounded-2xl border border-base-200 bg-base-200/30 p-5 flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-xs font-bold opacity-50 uppercase tracking-widest">
+                  Android 下载次数
+                </p>
+                <p className="text-3xl font-black mt-1">
+                  {clientAnalytics.androidDownloads.total}
+                </p>
+                <p className="text-[11px] opacity-60 mt-1">
+                  网页 {clientAnalytics.androidDownloads.bySource.web} · 应用内{" "}
+                  {clientAnalytics.androidDownloads.bySource.inApp} · 独立{" "}
+                  {clientAnalytics.androidDownloads.uniqueDevices}
+                </p>
+              </div>
+              <div className="p-3.5 rounded-2xl bg-sky-500/10 text-sky-600 dark:text-sky-400 shrink-0">
+                <Download size={22} />
+              </div>
+            </div>
+
+            <div className="rounded-2xl border border-base-200 bg-base-200/30 p-5 flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-xs font-bold opacity-50 uppercase tracking-widest">
+                  Android 访问人数
+                </p>
+                <p className="text-3xl font-black mt-1">
+                  {clientAnalytics.androidVisitors.total}
+                </p>
+                <p className="text-[11px] opacity-60 mt-1">
+                  登录 {clientAnalytics.androidVisitors.users} · 游客{" "}
+                  {clientAnalytics.androidVisitors.guests}
+                </p>
+              </div>
+              <div className="p-3.5 rounded-2xl bg-orange-500/10 text-orange-600 dark:text-orange-400 shrink-0">
+                <Smartphone size={22} />
+              </div>
+            </div>
+
+            <div className="rounded-2xl border border-base-200 bg-base-200/30 p-5 flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-xs font-bold opacity-50 uppercase tracking-widest">
+                  微信小程序访问人数
+                </p>
+                <p className="text-3xl font-black mt-1">
+                  {clientAnalytics.weappVisitors.total}
+                </p>
+                <p className="text-[11px] opacity-60 mt-1">
+                  登录 {clientAnalytics.weappVisitors.users} · 游客{" "}
+                  {clientAnalytics.weappVisitors.guests}
+                </p>
+              </div>
+              <div className="p-3.5 rounded-2xl bg-green-500/10 text-green-600 dark:text-green-400 shrink-0">
+                <MessageCircle size={22} />
+              </div>
+            </div>
+
+            <div className="rounded-2xl border border-base-200 bg-base-200/30 p-5 flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-xs font-bold opacity-50 uppercase tracking-widest">
+                  网页端访问人数
+                </p>
+                <p className="text-3xl font-black mt-1">
+                  {clientAnalytics.webVisitors.total}
+                </p>
+                <p className="text-[11px] opacity-60 mt-1">
+                  登录 {clientAnalytics.webVisitors.users} · 游客{" "}
+                  {clientAnalytics.webVisitors.guests}
+                </p>
+              </div>
+              <div className="p-3.5 rounded-2xl bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 shrink-0">
+                <Globe size={22} />
+              </div>
+            </div>
+          </div>
+
+          <div className="h-64">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={clientAnalytics.dailyTrend} barGap={2}>
+                <CartesianGrid
+                  strokeDasharray="3 3"
+                  stroke="currentColor"
+                  opacity={0.1}
+                />
+                <XAxis
+                  dataKey="date"
+                  tick={{ fontSize: 11 }}
+                  interval="preserveStartEnd"
+                />
+                <YAxis
+                  allowDecimals={false}
+                  tick={{ fontSize: 11 }}
+                  width={32}
+                />
+                <Tooltip
+                  contentStyle={{
+                    borderRadius: 12,
+                    border: "1px solid rgba(128,128,128,0.2)",
+                  }}
+                />
+                <Legend wrapperStyle={{ fontSize: 12 }} />
+                <Bar
+                  dataKey="androidDownloads"
+                  name="Android 下载次数"
+                  fill="#0ea5e9"
+                  radius={[3, 3, 0, 0]}
+                />
+                <Bar
+                  dataKey="androidVisitors"
+                  name="Android 访问人数"
+                  fill="#f97316"
+                  radius={[3, 3, 0, 0]}
+                />
+                <Bar
+                  dataKey="weappVisitors"
+                  name="小程序访问人数"
+                  fill="#22c55e"
+                  radius={[3, 3, 0, 0]}
+                />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </div>
       </div>
 
       {/* 漏斗转化链 */}

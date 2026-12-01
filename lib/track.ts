@@ -32,6 +32,7 @@ export const CONVERSION_EVENT_TYPES = [
   "SUBSCRIBE_PAGE_VIEW",
   "ORDER_CREATE",
   "PAY_SUCCESS",
+  "ANDROID_APP_DOWNLOAD",
 ] as const;
 
 export type ConversionEventType = (typeof CONVERSION_EVENT_TYPES)[number];

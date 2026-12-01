@@ -54,6 +54,29 @@ export default function DownloadClient({
     }
   };
 
+  const trackExternalDownload = () => {
+    if (!release) return;
+    // Same-origin download endpoint records downloads server-side; avoid double-counting.
+    if (release.downloadUrl.startsWith("/api/mobile/v1/app/download")) return;
+    try {
+      void fetch("/api/track", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          eventType: "ANDROID_APP_DOWNLOAD",
+          source: "web",
+          metadata: {
+            versionCode: release.versionCode,
+            versionName: release.versionName,
+          },
+        }),
+        keepalive: true,
+      });
+    } catch {
+      // Silent fail for analytics
+    }
+  };
+
   if (!release) {
     return (
       <div className="p-8 text-center text-sm text-ink-500 dark:text-ink-400">
@@ -118,6 +141,7 @@ export default function DownloadClient({
                 <a
                   href={release.downloadUrl}
                   download={`yuanlu-v${release.versionName}-release.apk`}
+                  onClick={trackExternalDownload}
                   className="inline-flex items-center justify-center gap-2.5 px-7 py-3.5 rounded-2xl bg-primary-600 hover:bg-primary-700 active:scale-[0.99] text-white font-bold text-base shadow-sm transition-all"
                 >
                   <Download className="w-5 h-5" />

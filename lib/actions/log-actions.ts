@@ -49,14 +49,35 @@ export async function logVisit(path: string) {
   }
 }
 
-export async function getVisitorLogs(page = 1, pageSize = 20) {
+export type VisitorPlatformFilter = "all" | "web" | "wxapp" | "android";
+
+export async function getVisitorLogs(
+  page = 1,
+  pageSize = 20,
+  platform: VisitorPlatformFilter = "all",
+) {
   await requireAdminAction();
 
   const skip = (page - 1) * pageSize;
 
+  const where: Prisma.VisitorLogWhereInput =
+    platform === "android"
+      ? { path: { startsWith: "android/" } }
+      : platform === "wxapp"
+        ? { path: { startsWith: "wxapp/" } }
+        : platform === "web"
+          ? {
+              AND: [
+                { NOT: { path: { startsWith: "android/" } } },
+                { NOT: { path: { startsWith: "wxapp/" } } },
+              ],
+            }
+          : {};
+
   // 1. 获取原始数据，包含 avatarFileName
   const [logsRaw, total] = await Promise.all([
     prisma.visitorLog.findMany({
+      where,
       orderBy: {
         createAt: Prisma.SortOrder.desc,
       },
@@ -77,7 +98,7 @@ export async function getVisitorLogs(page = 1, pageSize = 20) {
         },
       },
     }),
-    prisma.visitorLog.count(),
+    prisma.visitorLog.count({ where }),
   ]);
 
   // 2. 处理头像签名

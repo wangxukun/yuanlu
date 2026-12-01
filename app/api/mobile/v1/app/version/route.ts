@@ -36,6 +36,7 @@ export async function GET(request: NextRequest) {
       signOssKey: (key, ttl) => generateSignatureUrl(key, ttl),
       signOssUrl: (url, ttl) => signOssHttpUrl(url, ttl),
       downloadBaseUrl,
+      downloadSource: "in_app",
       ttlSeconds: 3600,
     });
 

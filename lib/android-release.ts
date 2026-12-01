@@ -260,6 +260,7 @@ export async function resolveAndroidReleaseResponse(
     signOssKey: SignOssKeyFn;
     signOssUrl: SignOssUrlFn;
     downloadBaseUrl?: string;
+    downloadSource?: string;
     ttlSeconds?: number;
   },
 ): Promise<AndroidReleaseResponseData | null> {
@@ -267,12 +268,15 @@ export async function resolveAndroidReleaseResponse(
 
   const ttl = deps.ttlSeconds ?? DEFAULT_SIGNED_URL_TTL_SECONDS;
   const base = deps.downloadBaseUrl?.trim().replace(/\/+$/, "") || "";
+  const sourceSuffix = deps.downloadSource?.trim()
+    ? `&source=${encodeURIComponent(deps.downloadSource.trim())}`
+    : "";
   let resolvedUrl = "";
 
   if (raw.apkUrl && !isUnsignedAliyunOssUrl(raw.apkUrl)) {
     resolvedUrl = raw.apkUrl;
   } else if (base && (raw.apkOssKey || raw.apkUrl)) {
-    resolvedUrl = `${base}/api/mobile/v1/app/download?versionCode=${raw.latestVersionCode}`;
+    resolvedUrl = `${base}/api/mobile/v1/app/download?versionCode=${raw.latestVersionCode}${sourceSuffix}`;
   } else if (raw.apkOssKey) {
     resolvedUrl = await deps.signOssKey(raw.apkOssKey, ttl);
   } else if (raw.apkUrl) {

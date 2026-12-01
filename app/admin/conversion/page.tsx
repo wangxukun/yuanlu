@@ -2,6 +2,7 @@ import {
   getConversionStats,
   getYearTrafficHeatmap,
   getAcquisitionStats,
+  getClientAnalytics,
 } from "@/lib/actions/conversion-actions";
 import ConversionClient from "./ConversionClient";
 
@@ -13,10 +14,11 @@ export default async function ConversionAnalyticsPage(props: {
 
   // 获取数据（Server Action 内部处理管理员权限校验）；
   // 全年热力图为滚动 365 天窗口，与 days 筛选无关，并行取数
-  const [stats, yearTraffic, acquisition] = await Promise.all([
+  const [stats, yearTraffic, acquisition, clientAnalytics] = await Promise.all([
     getConversionStats(days),
     getYearTrafficHeatmap(),
     getAcquisitionStats(days),
+    getClientAnalytics(days),
   ]);
 
   return (
@@ -25,6 +27,7 @@ export default async function ConversionAnalyticsPage(props: {
         stats={stats}
         yearTraffic={yearTraffic}
         acquisition={acquisition}
+        clientAnalytics={clientAnalytics}
       />
     </div>
   );

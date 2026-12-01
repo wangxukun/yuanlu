@@ -2,6 +2,13 @@ import { Readable } from "node:stream";
 import { NextRequest, NextResponse } from "next/server";
 import { extractOssKey, getObjectStream } from "@/lib/oss";
 import { loadAndroidReleaseRawConfig } from "@/lib/android-release";
+import { authWithMobile } from "@/core/auth/guard";
+import { normalizeIp } from "@/core/utils/ip";
+import {
+  resolveDownloadSource,
+  shouldCountApkDownload,
+} from "@/core/stats/android-download";
+import { recordConversionEvent } from "@/lib/track";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -65,6 +72,40 @@ export async function GET(request: NextRequest) {
     const etag = ossHeaders["etag"];
     if (typeof etag === "string" && etag) {
       respHeaders.set("ETag", etag);
+    }
+
+    // Fire-and-forget download tracking on full or initial-chunk requests only
+    if (shouldCountApkDownload(range)) {
+      const forwardedFor = request.headers.get("x-forwarded-for");
+      const rawIp = forwardedFor
+        ? forwardedFor.split(",")[0].trim()
+        : "127.0.0.1";
+      const ip = normalizeIp(rawIp);
+      const userAgent = (request.headers.get("user-agent") || "Unknown").slice(
+        0,
+        300,
+      );
+      const source = resolveDownloadSource({
+        querySource: request.nextUrl.searchParams.get("source"),
+        referer: request.headers.get("referer"),
+        userAgent,
+      });
+
+      void authWithMobile()
+        .catch(() => null)
+        .then((session) =>
+          recordConversionEvent({
+            eventType: "ANDROID_APP_DOWNLOAD",
+            source,
+            userid: session?.user?.userid ?? null,
+            metadata: {
+              versionCode: raw.latestVersionCode,
+              versionName: raw.latestVersionName,
+              ip,
+              userAgent,
+            },
+          }),
+        );
     }
 
     // 取消连接时销毁上游 OSS 流，防止句柄泄漏

@@ -4,6 +4,10 @@ import prisma from "@/lib/prisma";
 import { requireAdminAction } from "@/core/auth/guard";
 import { Prisma } from "@prisma/client";
 import { chinaToday, subUTCDays } from "@/core/utils/china-date";
+import {
+  clientAnalyticsService,
+  type ClientPeriodAnalytics,
+} from "@/core/stats/client-analytics.service";
 
 /** 全年流量热力图窗口：滚动近 365 天 */
 const TRAFFIC_HEATMAP_DAYS = 365;
@@ -366,4 +370,11 @@ export async function getAcquisitionStats(
   return [...map.values()].sort(
     (a, b) => b.signups - a.signups || b.scans - a.scans,
   );
+}
+
+export async function getClientAnalytics(
+  days = 30,
+): Promise<ClientPeriodAnalytics> {
+  await requireAdminAction();
+  return clientAnalyticsService.getClientPeriodAnalytics(days);
 }

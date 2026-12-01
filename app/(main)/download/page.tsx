@@ -83,7 +83,7 @@ function buildReleaseProps(): DownloadReleaseProps | null {
   const downloadUrl =
     raw.apkUrl && !isUnsignedAliyunOssUrl(raw.apkUrl)
       ? raw.apkUrl
-      : `/api/mobile/v1/app/download?versionCode=${raw.latestVersionCode}`;
+      : `/api/mobile/v1/app/download?versionCode=${raw.latestVersionCode}&source=web`;
 
   const releaseNotes = raw.releaseNotes
     .split(/\r?\n/)

@@ -19,7 +19,11 @@ import { format } from "date-fns";
 import { zhCN } from "date-fns/locale";
 import Image from "next/image";
 import Link from "next/link";
-import { deleteVisitorLog } from "@/lib/actions/log-actions";
+import {
+  deleteVisitorLog,
+  type VisitorPlatformFilter,
+} from "@/lib/actions/log-actions";
+import { classifyVisitorPlatform } from "@/core/stats/android-download";
 import { toast } from "sonner";
 
 // 定义与后端 Action 匹配的类型
@@ -45,14 +49,50 @@ export default function VisitorLogsClient({
   total,
   totalPages,
   currentPage,
+  platform = "all",
 }: {
   initialLogs: VisitorLog[];
   total: number;
   totalPages: number;
   currentPage: number;
+  platform?: VisitorPlatformFilter;
 }) {
   const [searchQuery, setSearchQuery] = useState("");
   const [pathFilter, setPathFilter] = useState("ALL");
+
+  const buildLogsHref = (
+    nextPage: number,
+    nextPlatform: VisitorPlatformFilter,
+  ) => {
+    const params = new URLSearchParams();
+    if (nextPlatform !== "all") params.set("platform", nextPlatform);
+    if (nextPage > 1) params.set("page", String(nextPage));
+    const qs = params.toString();
+    return qs ? `/admin/logs?${qs}` : "/admin/logs";
+  };
+
+  const renderClientBadge = (path: string) => {
+    const client = classifyVisitorPlatform(path);
+    if (client === "android") {
+      return (
+        <span className="badge badge-xs font-bold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30 shrink-0">
+          Android
+        </span>
+      );
+    }
+    if (client === "wxapp") {
+      return (
+        <span className="badge badge-xs font-bold bg-green-500/15 text-green-700 dark:text-green-300 border-green-500/30 shrink-0">
+          小程序
+        </span>
+      );
+    }
+    return (
+      <span className="badge badge-xs font-bold bg-base-200 text-base-content/70 border-base-300 shrink-0">
+        Web
+      </span>
+    );
+  };
 
   // 设备图标解析
   const getDeviceIcon = (ua: string | null) => {
@@ -198,36 +238,63 @@ export default function VisitorLogsClient({
 
       {/* 搜索与过滤栏 */}
       <div className="card bg-base-100 border border-base-200 shadow-sm">
-        <div className="card-body p-4 flex flex-col lg:flex-row gap-4">
-          <div className="relative flex-1">
-            <Search
-              size={18}
-              className="absolute left-4 top-1/2 -translate-y-1/2 opacity-40"
-            />
-            <input
-              type="text"
-              placeholder="搜索 IP、用户昵称或访问路径..."
-              className="input input-bordered w-full pl-12 rounded-2xl bg-base-200/50 focus:bg-base-100 transition-all border-none"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-            />
+        <div className="card-body p-4 flex flex-col gap-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs font-bold opacity-50 uppercase tracking-wider mr-1">
+              客户端来源
+            </span>
+            {(
+              [
+                { key: "all", label: "全部平台" },
+                { key: "web", label: "网页端 Web" },
+                { key: "wxapp", label: "微信小程序" },
+                { key: "android", label: "Android App" },
+              ] as const
+            ).map((item) => (
+              <Link
+                key={item.key}
+                href={buildLogsHref(1, item.key)}
+                className={`btn btn-sm rounded-xl font-bold whitespace-nowrap ${
+                  platform === item.key
+                    ? "btn-primary shadow-sm"
+                    : "btn-ghost border-base-300"
+                }`}
+              >
+                {item.label}
+              </Link>
+            ))}
           </div>
-          <div className="flex gap-2 overflow-x-auto pb-2 lg:pb-0">
-            {["ALL", "/podcast", "/episode", "/series", "/vocabulary"].map(
-              (path) => (
-                <button
-                  key={path}
-                  onClick={() => setPathFilter(path)}
-                  className={`btn btn-sm rounded-xl font-bold whitespace-nowrap ${
-                    pathFilter === path
-                      ? "btn-neutral shadow-md"
-                      : "btn-ghost border-base-300"
-                  }`}
-                >
-                  {path}
-                </button>
-              ),
-            )}
+          <div className="flex flex-col lg:flex-row gap-4">
+            <div className="relative flex-1">
+              <Search
+                size={18}
+                className="absolute left-4 top-1/2 -translate-y-1/2 opacity-40"
+              />
+              <input
+                type="text"
+                placeholder="搜索 IP、用户昵称或访问路径..."
+                className="input input-bordered w-full pl-12 rounded-2xl bg-base-200/50 focus:bg-base-100 transition-all border-none"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+              />
+            </div>
+            <div className="flex gap-2 overflow-x-auto pb-2 lg:pb-0">
+              {["ALL", "/podcast", "/episode", "/series", "/vocabulary"].map(
+                (path) => (
+                  <button
+                    key={path}
+                    onClick={() => setPathFilter(path)}
+                    className={`btn btn-sm rounded-xl font-bold whitespace-nowrap ${
+                      pathFilter === path
+                        ? "btn-neutral shadow-md"
+                        : "btn-ghost border-base-300"
+                    }`}
+                  >
+                    {path}
+                  </button>
+                ),
+              )}
+            </div>
           </div>
         </div>
       </div>
@@ -309,9 +376,12 @@ export default function VisitorLogsClient({
                       </div>
                     </td>
                     <td className="px-6 py-4">
-                      <code className="text-xs font-bold text-primary-600 dark:text-primary-400 bg-primary-600/5 dark:bg-primary-400/5 px-3 py-1 rounded-lg border border-primary-600/10 dark:border-primary-400/10 max-w-[350px] truncate block">
-                        {log.path}
-                      </code>
+                      <div className="flex items-center gap-2 max-w-[380px]">
+                        {renderClientBadge(log.path)}
+                        <code className="text-xs font-bold text-primary-600 dark:text-primary-400 bg-primary-600/5 dark:bg-primary-400/5 px-3 py-1 rounded-lg border border-primary-600/10 dark:border-primary-400/10 truncate block">
+                          {log.path}
+                        </code>
+                      </div>
                     </td>
                     <td className="px-6 py-4 text-xs font-medium text-ink-600">
                       {log.location || "未知"}
@@ -365,16 +435,16 @@ export default function VisitorLogsClient({
           </p>
           <div className="join shadow-sm">
             <Link
-              href={`/admin/logs?page=${currentPage - 1}`}
+              href={buildLogsHref(currentPage - 1, platform)}
               className={`join-item btn btn-sm bg-base-100 ${currentPage <= 1 ? "btn-disabled" : ""}`}
             >
               上一页
             </Link>
             <button className="join-item btn btn-sm bg-base-100 no-animation">
-              {currentPage} / {totalPages}
+              {currentPage} / {Math.max(1, totalPages)}
             </button>
             <Link
-              href={`/admin/logs?page=${currentPage + 1}`}
+              href={buildLogsHref(currentPage + 1, platform)}
               className={`join-item btn btn-sm bg-base-100 ${currentPage >= totalPages ? "btn-disabled" : ""}`}
             >
               下一页
