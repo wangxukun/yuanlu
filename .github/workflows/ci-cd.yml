@@ -132,61 +132,115 @@ jobs:
   deploy-prod:
     runs-on: ubuntu-latest
     needs: build
-    # 同样依赖于 `build` job 成功执行后再进行生产环境部署。
+    # 同样依赖于 `build` job（含 npx tsc --noEmit + lint）成功后再部署生产环境。
 
     if: github.ref == 'refs/heads/master' # 只在 `master` 分支触发
-    # 只有当推送到 `master` 分支时才触发此部署任务。
 
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v3
-        # 签出代码。
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: "npm"
 
       - name: Set up SSH key for production deployment
         run: |
           mkdir -p ~/.ssh
           echo "${{ secrets.B_SSH_PRIVATE_KEY }}" > ~/.ssh/id_rsa
           chmod 600 ~/.ssh/id_rsa
+          ssh-keyscan -H ${{ secrets.B_ECS_HOST }} >> ~/.ssh/known_hosts
         env:
           B_SSH_PRIVATE_KEY: ${{ secrets.B_SSH_PRIVATE_KEY }}
-        # 设置 SSH 密钥，用于与阿里云 ECS 生产环境的服务器建立安全连接。
-        # 这里的私钥 `B_SSH_PRIVATE_KEY` 存储在 GitHub Secrets 中，确保私钥文件的权限设置为 `600`。
 
-      - name: Add ECS Production host to known hosts
+      - name: Fetch public NEXT_PUBLIC_* build env from production ECS
         run: |
-          mkdir -p ~/.ssh
-          ssh-keyscan -H ${{ secrets.B_ECS_HOST }} >> ~/.ssh/known_hosts
-        # 将阿里云 ECS 生产环境的主机公钥添加到 `known_hosts` 文件中，以便 SSH 连接时避免出现安全警告。
-        # `B_ECS_HOST` 是存储在 GitHub Secrets 中的生产环境 ECS 主机地址。
+          # 仅拉取前端构建所需的公开 NEXT_PUBLIC_* 变量（不含任何服务端密钥），不打印到日志
+          ssh -o StrictHostKeyChecking=no ${{ secrets.B_SSH_USERNAME }}@${{ secrets.B_ECS_HOST }} \
+            "grep -E '^NEXT_PUBLIC_[A-Z0-9_]+=' /home/yuanlu/yuanlu/.env || true" \
+            > .env.production.local
 
-      - name: Deploy to Production Server
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Generate Prisma Client
+        run: npx prisma generate
+
+      - name: Build project on GitHub Actions
+        run: npm run build
+        env:
+          SKIP_NEXT_TYPECHECK: "1"
+
+      - name: Verify build output
         run: |
-          echo "Deploying to production server..."
+          if [ ! -d ".next" ]; then
+            echo "Build failed: .next directory not found"
+            exit 1
+          fi
+
+      - name: Deploy build artifacts to Production ECS
+        run: |
+          set -e
+          SSH_OPTS="-o StrictHostKeyChecking=no -o ServerAliveInterval=60 -o ServerAliveCountMax=120"
+          REMOTE="${{ secrets.B_SSH_USERNAME }}@${{ secrets.B_ECS_HOST }}"
+          REMOTE_DIR="/home/yuanlu/yuanlu"
+
+          if ssh $SSH_OPTS "$REMOTE" "command -v rsync >/dev/null 2>&1"; then
+            echo "Syncing application files via rsync..."
+            rsync -avz -e "ssh $SSH_OPTS" \
+              --exclude='.git/' \
+              --exclude='.github/' \
+              --exclude='.claude/' \
+              --exclude='.zcode/' \
+              --exclude='.next/' \
+              --exclude='node_modules/' \
+              --exclude='.env' \
+              --exclude='.env.*' \
+              ./ "$REMOTE:$REMOTE_DIR/"
+
+            echo "Syncing .next build output via rsync (--delete)..."
+            rsync -avz --delete -e "ssh $SSH_OPTS" \
+              .next/ "$REMOTE:$REMOTE_DIR/.next/"
+          else
+            echo "rsync not found on ECS; falling back to tar over SSH..."
+            ssh $SSH_OPTS "$REMOTE" "rm -rf $REMOTE_DIR/.next && mkdir -p $REMOTE_DIR"
+            tar --exclude='.git' \
+                --exclude='.github' \
+                --exclude='.claude' \
+                --exclude='.zcode' \
+                --exclude='node_modules' \
+                --exclude='.env' \
+                --exclude='.env.*' \
+                -czf - . | ssh $SSH_OPTS "$REMOTE" "tar -xzf - -C $REMOTE_DIR"
+          fi
+
+      - name: Post-deploy install & restart on Production ECS
+        run: |
+          echo "Finishing production deployment on ECS..."
           ssh -o StrictHostKeyChecking=no -o ServerAliveInterval=60 -o ServerAliveCountMax=120 ${{ secrets.B_SSH_USERNAME }}@${{ secrets.B_ECS_HOST }} "
+            set -e
             source ~/.bashrc
-            cd /home/yuanlu/yuanlu/ && 
-            git checkout master && 
-            git pull origin  master && 
-            npm install && 
-            npx prisma generate && 
-            SKIP_NEXT_TYPECHECK=1 NODE_OPTIONS='--max-old-space-size=1536' npm run build && 
-            # 添加构建验证
-            if [ -d '.next' ]; then
-              pm2 restart yuanlu --update-env || pm2 start npm --name "yuanlu" -- start
-              pm2 save
-              echo 'Deployment successful!'
-            else
-              echo 'Build failed!' &&
+            cd /home/yuanlu/yuanlu
+
+            if [ ! -f .env ]; then
+              echo 'ERROR: .env file not found on production server!'
               exit 1
             fi
+
+            # 仅安装生产依赖（跳过 husky 等 dev 生命周期脚本）
+            npm ci --omit=dev --ignore-scripts
+
+            # 为生产服务器架构生成 Prisma Client
+            npx prisma generate
+
+            # 重启或拉起 pm2 服务
+            if pm2 describe yuanlu > /dev/null 2>&1; then
+              pm2 restart yuanlu --update-env
+            else
+              pm2 start npm --name 'yuanlu' -- start
+            fi
+            pm2 save
+            echo 'Production deployment successful!'
           "
-        env:
-          B_ECS_HOST: ${{ secrets.B_ECS_HOST }}
-          B_SSH_USERNAME: ${{ secrets.B_SSH_USERNAME }}
-        # 使用 SSH 连接到生产环境服务器，执行与开发环境部署类似的操作：
-        # 1. `cd /path/to/your/app`: 切换到应用程序目录。
-        # 2. `git pull`: 拉取最新的代码。
-        # 3. `npm install`: 安装依赖。
-        # 4. `npx prisma generate`: 生成Prisma客户端。
-        # 5. `npm run build`: 构建项目。
-        # 6. `pm2 restart all`: 重启应用服务（假设使用 pm2 作为进程管理工具）。
