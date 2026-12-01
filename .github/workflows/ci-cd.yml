@@ -157,10 +157,15 @@ jobs:
 
       - name: Fetch public NEXT_PUBLIC_* build env from production ECS
         run: |
-          # 仅拉取前端构建所需的公开 NEXT_PUBLIC_* 变量（不含任何服务端密钥），不打印到日志
-          ssh -o StrictHostKeyChecking=no ${{ secrets.B_SSH_USERNAME }}@${{ secrets.B_ECS_HOST }} \
-            "grep -E '^NEXT_PUBLIC_[A-Z0-9_]+=' /home/yuanlu/yuanlu/.env || true" \
-            > .env.production.local
+          # 从生产机 /home/yuanlu/.bashrc（及可选 .env*）仅提取公开 NEXT_PUBLIC_* 变量供前端构建内联，不触碰任何服务端密钥
+          ssh -o StrictHostKeyChecking=no ${{ secrets.B_SSH_USERNAME }}@${{ secrets.B_ECS_HOST }} '
+            source /home/yuanlu/.bashrc 2>/dev/null || source ~/.bashrc 2>/dev/null || true
+            env | grep -E "^NEXT_PUBLIC_[A-Z0-9_]+=" || true
+            for f in /home/yuanlu/yuanlu/.env /home/yuanlu/yuanlu/.env.local /home/yuanlu/yuanlu/.env.production /home/yuanlu/yuanlu/.env.production.local; do
+              [ -f "$f" ] && grep -E "^NEXT_PUBLIC_[A-Z0-9_]+=" "$f" || true
+            done
+          ' | awk -F= 'NF >= 2 && !seen[$1]++' > .env.production.local
+          echo "Loaded $(wc -l < .env.production.local) NEXT_PUBLIC_* build vars."
 
       - name: Install dependencies
         run: npm ci
@@ -223,11 +228,6 @@ jobs:
             set -e
             source ~/.bashrc
             cd /home/yuanlu/yuanlu
-
-            if [ ! -f .env ]; then
-              echo 'ERROR: .env file not found on production server!'
-              exit 1
-            fi
 
             # 仅安装生产依赖（跳过 husky 等 dev 生命周期脚本）
             npm ci --omit=dev --ignore-scripts
