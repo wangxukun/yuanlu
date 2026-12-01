@@ -18,7 +18,10 @@ const nextConfig = {
       },
     ],
   },
+  productionBrowserSourceMaps: false,
   experimental: {
+    webpackMemoryOptimizations: true,
+    webpackBuildWorker: false,
     serverActions: {
       bodySizeLimit: "100mb",
     },

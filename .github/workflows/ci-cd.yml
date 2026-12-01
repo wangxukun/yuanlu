@@ -163,7 +163,7 @@ jobs:
             git pull origin  master && 
             npm install && 
             npx prisma generate && 
-            npm run build && 
+            NODE_OPTIONS='--max-old-space-size=1536' npm run build && 
             # 添加构建验证
             if [ -d '.next' ]; then
               pm2 restart yuanlu --update-env || pm2 start npm --name "yuanlu" -- start
