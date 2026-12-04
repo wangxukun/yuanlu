@@ -31,9 +31,11 @@ const {
   normalizeCefrLevel,
 } = await import("../core/toy/toy-quiz.core.ts");
 
-// 1. CORS whitelist checks
+// 1. CORS whitelist & public header checks
 assert.equal(isAllowedToyOrigin("https://www.bilibili.com"), true);
 assert.equal(isAllowedToyOrigin("https://m.bilibili.com"), true);
+assert.equal(isAllowedToyOrigin("https://s1.hdslb.com"), true);
+assert.equal(isAllowedToyOrigin("null"), true);
 assert.equal(isAllowedToyOrigin("http://localhost:5173"), true);
 assert.equal(isAllowedToyOrigin("http://127.0.0.1:4173"), true);
 assert.equal(isAllowedToyOrigin("https://evil.example.com"), false);
@@ -41,15 +43,10 @@ assert.equal(isAllowedToyOrigin("https://www.bilibili.com.evil.com"), false);
 assert.equal(isAllowedToyOrigin(null), false);
 
 const allowedHeaders = buildToyCorsHeaders("https://www.bilibili.com");
-assert.equal(
-  allowedHeaders["Access-Control-Allow-Origin"],
-  "https://www.bilibili.com",
-);
-assert.equal(allowedHeaders["Vary"], "Origin");
+assert.equal(allowedHeaders["Access-Control-Allow-Origin"], "*");
 
-const blockedHeaders = buildToyCorsHeaders("https://evil.example.com");
-assert.equal(blockedHeaders["Access-Control-Allow-Origin"], undefined);
-assert.equal(blockedHeaders["Vary"], "Origin");
+const nullOriginHeaders = buildToyCorsHeaders("null");
+assert.equal(nullOriginHeaders["Access-Control-Allow-Origin"], "*");
 
 // 2. Question builder checks
 const sampleClip = {
