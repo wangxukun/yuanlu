@@ -96,6 +96,7 @@ async function loadPublicClipPool(
         AND c."wordsJson" IS NOT NULL
         AND c."zhText" IS NOT NULL
         AND (c."worthyScore" >= 0.45 OR c."worthyScore" IS NULL)
+        AND NOT ('bleed' = ANY(c."qcFlags"))
         AND (md5(c.episodeid || ':' || c."subtitleId"::text) COLLATE "C")
           ${head ? Prisma.sql`<` : Prisma.sql`>=`} ${pivot}::text COLLATE "C"
       ORDER BY md5(c.episodeid || ':' || c."subtitleId"::text) COLLATE "C", c.clipid
