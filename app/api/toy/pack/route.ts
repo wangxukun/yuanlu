@@ -90,8 +90,9 @@ async function loadPublicClipPool(
       JOIN episode e ON e.episodeid = c.episodeid
       WHERE e.status = 'published'
         AND (e."isExclusive" = false OR e."isExclusive" IS NULL)
-        AND c.duration BETWEEN 4 AND 14
-        AND c."wordCount" BETWEEN 6 AND 26
+        AND c.duration BETWEEN 2 AND 14
+        AND c."wordCount" BETWEEN 4 AND 10
+        AND c.wpm > 0 AND c.wpm <= 100
         AND c."wordsJson" IS NOT NULL
         AND c."zhText" IS NOT NULL
         AND (c."worthyScore" >= 0.45 OR c."worthyScore" IS NULL)
