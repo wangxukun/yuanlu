@@ -7,6 +7,7 @@ import { buildRealClipAudioDeps } from "@/core/corpus/clip-audio.deps";
 import { clipAudioService } from "@/core/corpus/clip-audio.service";
 import { buildToyCorsHeaders } from "@/core/toy/toy-cors";
 import {
+  buildPoolVocabIndex,
   buildToyQuestionFromClip,
   selectDailySeededClips,
   selectRankedLadderClips,
@@ -96,9 +97,11 @@ async function loadPublicClipPool(): Promise<RawToyClipCandidate[]> {
 
 async function hydrateToyQuestions(
   selected: RawToyClipCandidate[],
+  pool: RawToyClipCandidate[],
   seed: string,
 ): Promise<ToyQuestion[]> {
   const deps = buildRealClipAudioDeps();
+  const vocabIndex = buildPoolVocabIndex(pool);
   const questions: ToyQuestion[] = [];
 
   for (const clip of selected) {
@@ -123,6 +126,8 @@ async function hydrateToyQuestions(
         clipOffset: audioRes.clipOffset,
         coverUrl: signedCover,
         seed,
+        vocabIndex,
+        meaningPool: pool,
       }),
     );
   }
@@ -190,7 +195,7 @@ export async function GET(req: NextRequest) {
         ? selectDailySeededClips(pool, todayStr, 5)
         : selectRankedLadderClips(pool, seed);
 
-    const questions = await hydrateToyQuestions(selected, seed);
+    const questions = await hydrateToyQuestions(selected, pool, seed);
     if (questions.length === 0) {
       return NextResponse.json(
         { success: false, error: "AUDIO_UNAVAILABLE" },

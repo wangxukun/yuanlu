@@ -25,7 +25,9 @@ const { isAllowedToyOrigin, buildToyCorsHeaders } = await import(
   "../core/toy/toy-cors.ts"
 );
 const {
+  buildPoolVocabIndex,
   buildToyQuestionFromClip,
+  classifyMorphBucket,
   selectDailySeededClips,
   selectRankedLadderClips,
   normalizeCefrLevel,
@@ -132,6 +134,80 @@ assert.equal(ladder.length, 8);
 assert.deepEqual(
   ladder.map((x) => normalizeCefrLevel(x.cefrLevel)),
   ["A2", "A2", "B1", "B1", "B2", "B2", "C1", "C1"],
+);
+
+// 5. v2 morphology-aware distractors & 4-option Chinese meaning checks
+assert.equal(classifyMorphBucket("decided"), "ed");
+assert.equal(classifyMorphBucket("walking"), "ing");
+assert.equal(classifyMorphBucket("quickly"), "ly");
+assert.equal(classifyMorphBucket("decision"), "tion");
+
+const richPool = [
+  {
+    clipid: "c_target",
+    episodeid: "ep_1",
+    enText: "We slowly realized the building was closing.",
+    zhText: "我们慢慢意识到这栋大楼正在关闭。",
+  },
+  {
+    clipid: "c_other_1",
+    episodeid: "ep_2",
+    enText: "She quietly finished painting and left early.",
+    zhText: "她安静地画完画然后提前离开了。",
+  },
+  {
+    clipid: "c_other_2",
+    episodeid: "ep_3",
+    enText: "They quickly reached the station before sunset.",
+    zhText: "他们在日落之前迅速赶到了车站。",
+  },
+  {
+    clipid: "c_other_3",
+    episodeid: "ep_4",
+    enText: "He gently opened the window during morning rain.",
+    zhText: "他在晨雨中轻轻推开了窗户。",
+  },
+];
+
+const vocabIndex = buildPoolVocabIndex(richPool);
+assert.ok(vocabIndex.byBucket.ed.includes("realized"));
+assert.ok(vocabIndex.byBucket.ed.includes("finished"));
+assert.ok(vocabIndex.byBucket.ly.includes("slowly"));
+assert.ok(vocabIndex.byBucket.ly.includes("quietly"));
+
+const qV2 = buildToyQuestionFromClip({
+  clip: {
+    ...richPool[0],
+    wordsJson: null,
+    wpm: 150,
+    duration: 3.5,
+    cefrLevel: "B1",
+    coverUrl: null,
+    sourceLabel: "Test Show",
+    wordCount: 7,
+  },
+  stageIndex: 0,
+  audioUrl: "https://wxkzd.oss-cn-beijing.aliyuncs.com/yuanlu/clips/v2.aac",
+  duration: 3.5,
+  clipOffset: 0,
+  coverUrl: null,
+  seed: "v2-seed",
+  vocabIndex,
+  meaningPool: richPool,
+});
+
+assert.ok(
+  Array.isArray(qV2.meaningOptions) && qV2.meaningOptions.length === 4,
+  "Should generate 4 Chinese meaning options",
+);
+assert.equal(
+  qV2.meaningOptions.filter((o) => o.isCorrect).length,
+  1,
+  "Exactly 1 meaning option must be correct",
+);
+assert.ok(
+  Array.isArray(qV2.keywords) && qV2.keywords.length >= 1,
+  "Should extract salient keywords",
 );
 
 console.log("[test-toy-quiz] ALL PASSED");

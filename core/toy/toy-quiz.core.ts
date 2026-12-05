@@ -1,12 +1,34 @@
 /**
  * Pure quiz builder and deterministic clip selectors for Bilibili Toy (toy-A).
  * Reuses corpus_clips word-level timestamps and fast-link acoustic detection.
+ *
+ * v2 Upgrades:
+ * - Dynamic morphology/POS-aware distractor engine built from the live clip pool
+ * - Real 4-option Chinese meaning choices & salient keywords for Daily Blind Radio mode
  */
 
 import { detectFastLinks, type TimedWord } from "../corpus/clip-core";
 
 export type ToyMode = "rank" | "daily";
 export type ToyCefrLevel = "A2" | "B1" | "B2" | "C1";
+
+export type MorphBucket =
+  | "ing"
+  | "ed"
+  | "ly"
+  | "tion"
+  | "ment"
+  | "ness"
+  | "able"
+  | "ful"
+  | "er"
+  | "s"
+  | "base";
+
+export interface PoolVocabIndex {
+  byBucket: Record<MorphBucket, string[]>;
+  allWords: string[];
+}
 
 export interface ToyFastLink {
   startIdx: number;
@@ -33,6 +55,12 @@ export interface ToyWordChip {
   text: string;
 }
 
+export interface ToyMeaningOption {
+  id: string;
+  text: string;
+  isCorrect: boolean;
+}
+
 export interface ToyQuestion {
   clipid: string;
   episodeid: string;
@@ -52,6 +80,10 @@ export interface ToyQuestion {
   fastLinks: ToyFastLink[];
   phoneticTip: string;
   frequencyMhz: string;
+  /** v2: 3 salient English content words for Daily Blind Radio keyword-peek prop */
+  keywords?: string[];
+  /** v2: 4-option Chinese meaning choices for Daily Blind Radio mode */
+  meaningOptions?: ToyMeaningOption[];
 }
 
 export interface ToyPackResponse {
@@ -165,9 +197,15 @@ const CONFUSABLE_GROUPS: string[][] = [
   ["quiet", "quite", "quick", "quit", "quote"],
   ["effect", "affect", "effort", "offer", "often"],
   ["expect", "accept", "except", "aspect", "respect"],
+  ["decided", "divided", "provided", "reminded", "avoided"],
+  ["thinking", "talking", "working", "walking", "looking"],
+  ["probably", "possibly", "properly", "personally", "partially"],
+  ["important", "impossible", "impressive", "independent", "immediate"],
+  ["question", "attention", "decision", "direction", "position"],
+  ["happened", "imagined", "listened", "followed", "finished"],
 ];
 
-/** Fallback general podcast vocabulary pool for distractors */
+/** Fallback general podcast vocabulary pool for distractors (only when pool bucket is sparse) */
 const GENERAL_DISTRACTORS = [
   "morning",
   "journey",
@@ -181,7 +219,6 @@ const GENERAL_DISTRACTORS = [
   "sudden",
   "present",
   "control",
-  "journey",
   "whisper",
   "silence",
   "capture",
@@ -199,6 +236,14 @@ const GENERAL_DISTRACTORS = [
   "project",
   "feeling",
   "question",
+  "working",
+  "growing",
+  "started",
+  "changed",
+  "quickly",
+  "usually",
+  "choices",
+  "moments",
 ];
 
 /** Simple deterministic 32-bit FNV-1a hash */
@@ -233,6 +278,81 @@ function shuffleDeterministic<T>(items: T[], seedStr: string): T[] {
     arr[j] = tmp;
   }
   return arr;
+}
+
+/** Classifies an English word into a coarse morphological/POS suffix bucket */
+export function classifyMorphBucket(word: string): MorphBucket {
+  const w = word.toLowerCase();
+  if (w.length >= 5 && w.endsWith("ing")) return "ing";
+  if (w.length >= 4 && w.endsWith("ed")) return "ed";
+  if (w.length >= 4 && w.endsWith("ly")) return "ly";
+  if (w.length >= 5 && (w.endsWith("tion") || w.endsWith("sion")))
+    return "tion";
+  if (w.length >= 5 && w.endsWith("ment")) return "ment";
+  if (w.length >= 5 && w.endsWith("ness")) return "ness";
+  if (w.length >= 5 && (w.endsWith("able") || w.endsWith("ible")))
+    return "able";
+  if (w.length >= 5 && (w.endsWith("ful") || w.endsWith("less"))) return "ful";
+  if (w.length >= 5 && (w.endsWith("er") || w.endsWith("or"))) return "er";
+  if (
+    w.length >= 4 &&
+    w.endsWith("s") &&
+    !w.endsWith("ss") &&
+    !w.endsWith("us") &&
+    !w.endsWith("is") &&
+    !w.endsWith("'s")
+  ) {
+    return "s";
+  }
+  return "base";
+}
+
+/** Extracts consonant skeleton (strips vowels) for phonetic similarity scoring */
+function consonantSkeleton(word: string): string {
+  return word.toLowerCase().replace(/[aeiouy']/g, "");
+}
+
+/** Builds a morphology-indexed vocabulary pool from real corpus clips */
+export function buildPoolVocabIndex(
+  pool: Array<Pick<RawToyClipCandidate, "enText">>,
+): PoolVocabIndex {
+  const byBucketSets: Record<MorphBucket, Set<string>> = {
+    ing: new Set(),
+    ed: new Set(),
+    ly: new Set(),
+    tion: new Set(),
+    ment: new Set(),
+    ness: new Set(),
+    able: new Set(),
+    ful: new Set(),
+    er: new Set(),
+    s: new Set(),
+    base: new Set(),
+  };
+  const allSet = new Set<string>();
+
+  for (const clip of pool) {
+    const tokens = clip.enText.split(/\s+/);
+    tokens.forEach((tok, idx) => {
+      const { cleanWord } = splitTokenPunctuation(tok);
+      if (!/^[A-Za-z]{3,14}$/.test(cleanWord)) return;
+      if (idx > 0 && /^[A-Z]/.test(cleanWord)) return;
+      const lower = cleanWord.toLowerCase();
+      if (STOP_WORDS.has(lower)) return;
+      allSet.add(lower);
+      byBucketSets[classifyMorphBucket(lower)].add(lower);
+    });
+  }
+
+  const byBucket = {} as Record<MorphBucket, string[]>;
+  (Object.keys(byBucketSets) as MorphBucket[]).forEach((k) => {
+    byBucket[k] = Array.from(byBucketSets[k]);
+  });
+
+  return {
+    byBucket,
+    allWords: Array.from(allSet),
+  };
 }
 
 /** Normalizes raw CEFR difficulty string into one of A2/B1/B2/C1 */
@@ -329,12 +449,33 @@ export function buildPhoneticTip(
   return `原声节奏：语速 ${wpm || 135} WPM，可切换 0.8x 慢放细听元音连缀。`;
 }
 
-/** Generates plausible distractor words for a set of answer words */
+/** Scores phonetic & morphological similarity between a candidate distractor and target answer */
+function scoreDistractorCandidate(candidate: string, target: string): number {
+  const c = candidate.toLowerCase();
+  const t = target.toLowerCase();
+  let score = 0;
+  if (c[0] === t[0]) score += 3;
+  if (c.slice(0, 2) === t.slice(0, 2)) score += 2;
+  if (c.slice(-3) === t.slice(-3)) score += 2;
+  if (Math.abs(c.length - t.length) <= 2) score += 2;
+  const skC = consonantSkeleton(c);
+  const skT = consonantSkeleton(t);
+  if (skC && skT && (skC.slice(0, 2) === skT.slice(0, 2) || skC === skT)) {
+    score += 2;
+  }
+  return score;
+}
+
+/**
+ * Generates plausible, same-morphology/POS distractors per target answer.
+ * 3-tier priority: Curated confusables -> Same-bucket dynamic pool words -> General fallback.
+ */
 function pickDistractors(
   answers: string[],
   sentenceWordsLower: Set<string>,
   needed: number,
   seedStr: string,
+  vocabIndex?: PoolVocabIndex,
 ): string[] {
   const picked: string[] = [];
   const used = new Set<string>([
@@ -342,42 +483,80 @@ function pickDistractors(
     ...sentenceWordsLower,
   ]);
 
-  // 1. Prefer curated confusable words matching any answer
+  const perAnswerQuota = Math.max(
+    1,
+    Math.ceil(needed / Math.max(answers.length, 1)),
+  );
+
   for (const ans of answers) {
     const lower = ans.toLowerCase();
+    const bucket = classifyMorphBucket(lower);
+    let addedForAns = 0;
+
+    // Tier 1: Curated confusable groups
     for (const group of CONFUSABLE_GROUPS) {
       if (group.includes(lower)) {
         for (const candidate of shuffleDeterministic(
           group,
-          `${seedStr}:${lower}`,
+          `${seedStr}:t1:${lower}`,
         )) {
-          if (!used.has(candidate) && picked.length < needed) {
+          if (picked.length >= needed || addedForAns >= perAnswerQuota) break;
+          if (!used.has(candidate)) {
             used.add(candidate);
             picked.push(candidate);
+            addedForAns += 1;
           }
         }
       }
     }
+
+    // Tier 2: Dynamic pool words in the exact same morphology/POS bucket
+    if (vocabIndex && picked.length < needed && addedForAns < perAnswerQuota) {
+      const sameBucket = vocabIndex.byBucket[bucket] ?? [];
+      const rankedPool = sameBucket
+        .filter((w) => !used.has(w))
+        .map((w) => ({
+          w,
+          score: scoreDistractorCandidate(w, lower),
+          tie: hashString(`${seedStr}:t2:${lower}:${w}`),
+        }))
+        .sort((a, b) =>
+          b.score !== a.score ? b.score - a.score : a.tie - b.tie,
+        );
+
+      for (const item of rankedPool) {
+        if (picked.length >= needed || addedForAns >= perAnswerQuota) break;
+        used.add(item.w);
+        picked.push(item.w);
+        addedForAns += 1;
+      }
+    }
   }
 
-  // 2. Same initial letter or similar length from general pool
-  const firstAnswer = (answers[0] ?? "").toLowerCase();
-  const scoredPool = GENERAL_DISTRACTORS.filter((w) => !used.has(w)).sort(
-    (a, b) => {
-      const scoreA =
-        (a[0] === firstAnswer[0] ? 2 : 0) +
-        (Math.abs(a.length - firstAnswer.length) <= 2 ? 1 : 0);
-      const scoreB =
-        (b[0] === firstAnswer[0] ? 2 : 0) +
-        (Math.abs(b.length - firstAnswer.length) <= 2 ? 1 : 0);
-      if (scoreA !== scoreB) return scoreB - scoreA;
-      return hashString(`${seedStr}:${a}`) - hashString(`${seedStr}:${b}`);
-    },
-  );
+  // Tier 3: General fallback pool (preferring same morphology bucket first)
+  if (picked.length < needed) {
+    const firstAns = (answers[0] ?? "").toLowerCase();
+    const firstBucket = classifyMorphBucket(firstAns);
+    const fallbackPool = [
+      ...(vocabIndex?.allWords ?? []),
+      ...GENERAL_DISTRACTORS,
+    ].filter((w) => !used.has(w));
 
-  for (const w of scoredPool) {
-    if (picked.length >= needed) break;
-    if (!used.has(w)) {
+    const uniqueFallback = Array.from(new Set(fallbackPool)).sort((a, b) => {
+      const sA =
+        (classifyMorphBucket(a) === firstBucket ? 4 : 0) +
+        scoreDistractorCandidate(a, firstAns);
+      const sB =
+        (classifyMorphBucket(b) === firstBucket ? 4 : 0) +
+        scoreDistractorCandidate(b, firstAns);
+      if (sA !== sB) return sB - sA;
+      return (
+        hashString(`${seedStr}:t3:${a}`) - hashString(`${seedStr}:t3:${b}`)
+      );
+    });
+
+    for (const w of uniqueFallback) {
+      if (picked.length >= needed) break;
       used.add(w);
       picked.push(w);
     }
@@ -387,7 +566,70 @@ function pickDistractors(
 }
 
 /**
- * Transforms a raw corpus clip into a playable ToyQuestion with blanks, chips, and tips.
+ * Builds 4 real Chinese meaning options (1 correct + 3 length-matched distractors from pool).
+ */
+export function buildMeaningOptions(
+  clip: Pick<RawToyClipCandidate, "clipid" | "episodeid" | "zhText">,
+  pool: Array<Pick<RawToyClipCandidate, "clipid" | "episodeid" | "zhText">>,
+  seedStr: string,
+): ToyMeaningOption[] | undefined {
+  const correctZh = clip.zhText?.trim();
+  if (!correctZh) return undefined;
+
+  const targetLen = correctZh.length;
+  const distractorCandidates = pool
+    .filter(
+      (other) =>
+        other.clipid !== clip.clipid &&
+        other.episodeid !== clip.episodeid &&
+        other.zhText &&
+        other.zhText.trim().length >= 6 &&
+        other.zhText.trim() !== correctZh,
+    )
+    .map((other) => {
+      const text = other.zhText!.trim();
+      const lenDiff = Math.abs(text.length - targetLen);
+      return {
+        clipid: other.clipid,
+        text,
+        lenDiff,
+        tie: hashString(`${seedStr}:zh:${clip.clipid}:${other.clipid}`),
+      };
+    })
+    .sort((a, b) => {
+      // Bucket by length similarity so players can't guess by text length
+      const bucketA = a.lenDiff <= 6 ? 0 : a.lenDiff <= 14 ? 1 : 2;
+      const bucketB = b.lenDiff <= 6 ? 0 : b.lenDiff <= 14 ? 1 : 2;
+      if (bucketA !== bucketB) return bucketA - bucketB;
+      return a.tie - b.tie;
+    });
+
+  const pickedTexts: string[] = [];
+  const seen = new Set<string>([correctZh]);
+  for (const cand of distractorCandidates) {
+    if (pickedTexts.length >= 3) break;
+    if (!seen.has(cand.text)) {
+      seen.add(cand.text);
+      pickedTexts.push(cand.text);
+    }
+  }
+
+  if (pickedTexts.length < 3) return undefined;
+
+  const rawOptions: ToyMeaningOption[] = [
+    { id: `${clip.clipid}-m-ok`, text: correctZh, isCorrect: true },
+    ...pickedTexts.map((text, idx) => ({
+      id: `${clip.clipid}-m-d${idx}`,
+      text,
+      isCorrect: false,
+    })),
+  ];
+
+  return shuffleDeterministic(rawOptions, `${seedStr}:meaning:${clip.clipid}`);
+}
+
+/**
+ * Transforms a raw corpus clip into a playable ToyQuestion with blanks, chips, keywords, and meaning options.
  */
 export function buildToyQuestionFromClip(params: {
   clip: RawToyClipCandidate;
@@ -397,9 +639,22 @@ export function buildToyQuestionFromClip(params: {
   clipOffset: number;
   coverUrl: string | null;
   seed: string;
+  vocabIndex?: PoolVocabIndex;
+  meaningPool?: Array<
+    Pick<RawToyClipCandidate, "clipid" | "episodeid" | "zhText">
+  >;
 }): ToyQuestion {
-  const { clip, stageIndex, audioUrl, duration, clipOffset, coverUrl, seed } =
-    params;
+  const {
+    clip,
+    stageIndex,
+    audioUrl,
+    duration,
+    clipOffset,
+    coverUrl,
+    seed,
+    vocabIndex,
+    meaningPool,
+  } = params;
   const cefrLevel = normalizeCefrLevel(clip.cefrLevel);
   const words = parseTimedWords(clip.wordsJson, clip.enText, duration);
   const fastLinks = detectFastLinks(words);
@@ -429,12 +684,10 @@ export function buildToyQuestionFromClip(params: {
 
     let score = cleanWord.length >= 5 && cleanWord.length <= 10 ? 3 : 1;
     if (fastLinkNeighborIdx.has(idx)) score += 3;
-    // Prefer middle portion of sentence for better listening rhythm
     if (idx >= 1 && idx <= words.length - 2) score += 1;
     candidateIndices.push({ idx, score, cleanWord });
   });
 
-  // Fallback if all words were filtered out
   if (candidateIndices.length === 0) {
     words.forEach((w, idx) => {
       const { cleanWord } = splitTokenPunctuation(w.word ?? "");
@@ -452,6 +705,11 @@ export function buildToyQuestionFromClip(params: {
     );
   });
 
+  // Extract up to 3 salient keywords for Daily Blind Radio keyword-peek prop
+  const keywords = Array.from(
+    new Set(candidateIndices.map((c) => c.cleanWord.toLowerCase())),
+  ).slice(0, 3);
+
   // A2/B1 -> 1 blank, B2/C1 -> 2 blanks (when enough spaced candidates exist)
   const desiredBlanks = cefrLevel === "B2" || cefrLevel === "C1" ? 2 : 1;
   const chosenIndices: number[] = [];
@@ -461,7 +719,6 @@ export function buildToyQuestionFromClip(params: {
     if (chosenIndices.length >= desiredBlanks) break;
     const lower = cand.cleanWord.toLowerCase();
     if (chosenLower.has(lower)) continue;
-    // Keep blanks at least 2 tokens apart for readability
     if (chosenIndices.some((existing) => Math.abs(existing - cand.idx) < 2))
       continue;
     chosenIndices.push(cand.idx);
@@ -492,9 +749,9 @@ export function buildToyQuestionFromClip(params: {
     sentenceWordsLower,
     Math.max(targetChipCount - blanks.length, 2),
     `${seed}:${clip.clipid}`,
+    vocabIndex,
   );
 
-  // Match casing of first blank if it was lowercase
   const chipTexts = shuffleDeterministic(
     [...blanks.map((b) => b.answer.toLowerCase()), ...distractors],
     `${seed}:chips:${clip.clipid}`,
@@ -508,6 +765,10 @@ export function buildToyQuestionFromClip(params: {
   const freqBase =
     88.5 + stageIndex * 2.4 + (hashString(clip.clipid) % 9) * 0.1;
   const frequencyMhz = `${freqBase.toFixed(1)} MHz`;
+
+  const meaningOptions = meaningPool
+    ? buildMeaningOptions(clip, meaningPool, seed)
+    : undefined;
 
   return {
     clipid: clip.clipid,
@@ -528,6 +789,8 @@ export function buildToyQuestionFromClip(params: {
     fastLinks,
     phoneticTip: buildPhoneticTip(fastLinks, words, clip.wpm || 135),
     frequencyMhz,
+    keywords,
+    meaningOptions,
   };
 }
 
@@ -551,7 +814,6 @@ export function selectDailySeededClips<
     usedEpisodes.add(item.episodeid);
     picked.push(item);
   }
-  // Backfill if distinct episodes were fewer than count
   if (picked.length < count) {
     const pickedIds = new Set(picked.map((p) => p.clipid));
     for (const item of ranked) {
