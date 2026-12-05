@@ -9,6 +9,7 @@ import { buildToyCorsHeaders } from "@/core/toy/toy-cors";
 import {
   buildPoolVocabIndex,
   buildToyQuestionFromClip,
+  computeDailyPoolPivot,
   selectDailySeededClips,
   selectRankedLadderClips,
   type RawToyClipCandidate,
@@ -19,10 +20,14 @@ import {
 
 export const runtime = "nodejs";
 
-/** Short-term in-memory candidate pool cache (10 min) to protect DB under burst traffic */
+/** Short-term in-memory candidate pool cache (10 min, keyed by China date) */
 const POOL_CACHE_TTL_MS = 10 * 60 * 1000;
-let poolCache: { expiresAt: number; items: RawToyClipCandidate[] } | null =
-  null;
+const POOL_LIMIT = 240;
+let poolCache: {
+  date: string;
+  expiresAt: number;
+  items: RawToyClipCandidate[];
+} | null = null;
 
 /** Daily pack cache keyed by YYYY-MM-DD (TTL 20 min so signed OSS URLs stay fresh) */
 const DAILY_PACK_TTL_MS = 20 * 60 * 1000;
@@ -53,42 +58,57 @@ function checkRateLimit(req: NextRequest): boolean {
   return entry.count <= RATE_LIMIT_MAX;
 }
 
-async function loadPublicClipPool(): Promise<RawToyClipCandidate[]> {
+/**
+ * Loads a daily-rotated 240-clip pool across the full public corpus using a
+ * deterministic md5 hash-ring pivot (with wrap-around) keyed by China date.
+ */
+async function loadPublicClipPool(
+  todayStr: string,
+): Promise<RawToyClipCandidate[]> {
   const now = Date.now();
-  if (poolCache && now < poolCache.expiresAt) {
+  if (poolCache && poolCache.date === todayStr && now < poolCache.expiresAt) {
     return poolCache.items;
   }
 
-  // Pull up to 240 high-quality public clips with word timings and bilingual text
-  const rows = await prisma.$queryRaw<RawToyClipCandidate[]>(Prisma.sql`
-    SELECT
-      c.clipid,
-      c.episodeid,
-      c."enText",
-      c."zhText",
-      c."wordsJson",
-      c.wpm,
-      c.duration,
-      c."cefrLevel",
-      c."coverUrl",
-      c."sourceLabel",
-      c."wordCount"
-    FROM corpus_clips c
-    JOIN episode e ON e.episodeid = c.episodeid
-    WHERE e.status = 'published'
-      AND (e."isExclusive" = false OR e."isExclusive" IS NULL)
-      AND c.duration BETWEEN 4 AND 14
-      AND c."wordCount" BETWEEN 6 AND 26
-      AND c."wordsJson" IS NOT NULL
-      AND c."zhText" IS NOT NULL
-      AND (c."worthyScore" >= 0.45 OR c."worthyScore" IS NULL)
-    ORDER BY
-      CASE WHEN c."clipAudioKey" IS NOT NULL THEN 0 ELSE 1 END,
-      c."createdAt" DESC
-    LIMIT 240
-  `);
+  const pivot = computeDailyPoolPivot(todayStr);
+
+  const queryRange = (head: boolean, take: number) =>
+    prisma.$queryRaw<RawToyClipCandidate[]>(Prisma.sql`
+      SELECT
+        c.clipid,
+        c.episodeid,
+        c."enText",
+        c."zhText",
+        c."wordsJson",
+        c.wpm,
+        c.duration,
+        c."cefrLevel",
+        c."coverUrl",
+        c."sourceLabel",
+        c."wordCount"
+      FROM corpus_clips c
+      JOIN episode e ON e.episodeid = c.episodeid
+      WHERE e.status = 'published'
+        AND (e."isExclusive" = false OR e."isExclusive" IS NULL)
+        AND c.duration BETWEEN 4 AND 14
+        AND c."wordCount" BETWEEN 6 AND 26
+        AND c."wordsJson" IS NOT NULL
+        AND c."zhText" IS NOT NULL
+        AND (c."worthyScore" >= 0.45 OR c."worthyScore" IS NULL)
+        AND (md5(c.episodeid || ':' || c."subtitleId"::text) COLLATE "C")
+          ${head ? Prisma.sql`<` : Prisma.sql`>=`} ${pivot}::text COLLATE "C"
+      ORDER BY md5(c.episodeid || ':' || c."subtitleId"::text) COLLATE "C", c.clipid
+      LIMIT ${take}
+    `);
+
+  const tail = await queryRange(false, POOL_LIMIT);
+  const rows =
+    tail.length === POOL_LIMIT
+      ? tail
+      : tail.concat(await queryRange(true, POOL_LIMIT - tail.length));
 
   poolCache = {
+    date: todayStr,
     expiresAt: now + POOL_CACHE_TTL_MS,
     items: rows,
   };
@@ -177,7 +197,7 @@ export async function GET(req: NextRequest) {
       }
     }
 
-    const pool = await loadPublicClipPool();
+    const pool = await loadPublicClipPool(todayStr);
     if (pool.length === 0) {
       return NextResponse.json(
         { success: false, error: "NO_PUBLIC_CLIPS" },

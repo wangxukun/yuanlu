@@ -256,6 +256,19 @@ export function hashString(input: string): number {
   return h >>> 0;
 }
 
+/**
+ * Derives a deterministic 32-char lowercase hex pivot for daily hash-ring rotation
+ * matching PostgreSQL md5(...) COLLATE "C" ordering.
+ */
+export function computeDailyPoolPivot(chinaDateStr: string): string {
+  const parts = [0, 1, 2, 3].map((i) =>
+    hashString(`yuanlu-toy-pool:${chinaDateStr}:${i}`)
+      .toString(16)
+      .padStart(8, "0"),
+  );
+  return parts.join("");
+}
+
 /** Mulberry32 deterministic PRNG */
 function createRng(seed: number): () => number {
   let state = seed >>> 0;

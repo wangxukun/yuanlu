@@ -28,6 +28,7 @@ const {
   buildPoolVocabIndex,
   buildToyQuestionFromClip,
   classifyMorphBucket,
+  computeDailyPoolPivot,
   selectDailySeededClips,
   selectRankedLadderClips,
   normalizeCefrLevel,
@@ -208,6 +209,18 @@ assert.equal(
 assert.ok(
   Array.isArray(qV2.keywords) && qV2.keywords.length >= 1,
   "Should extract salient keywords",
+);
+
+// 6. Daily hash-ring pivot checks
+const p1 = computeDailyPoolPivot("2026-12-05");
+const p2 = computeDailyPoolPivot("2026-12-05");
+const p3 = computeDailyPoolPivot("2026-12-06");
+assert.match(p1, /^[0-9a-f]{32}$/, "Pivot must be 32-char lowercase hex");
+assert.equal(p1, p2, "Same China date must yield identical pivot");
+assert.notEqual(
+  p1,
+  p3,
+  "Different China dates must rotate to different pivots",
 );
 
 console.log("[test-toy-quiz] ALL PASSED");
