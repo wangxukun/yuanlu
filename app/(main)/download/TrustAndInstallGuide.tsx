@@ -143,9 +143,7 @@ export default function TrustAndInstallGuide({
       <div className="flex flex-col items-start sm:flex-row sm:items-center gap-4 sm:gap-8 rounded-2xl bg-ink-50 dark:bg-ink-900/70 border border-ink-100 dark:border-ink-700 p-4 sm:p-6">
         <div className="flex-1 space-y-2">
           <h3 className={headingClass}>暂时不想安装，也可以使用远路</h3>
-          <p>
-            对手机安装权限谨慎一些很自然。你可以选用下面的入口，同一账号的学习记录和会员权益在三端互通。
-          </p>
+          <p>你可以选用下面的入口，同一账号的学习记录和会员权益在三端互通。</p>
           <p>
             <Link href="/discover" className={linkClass}>
               打开网页版
