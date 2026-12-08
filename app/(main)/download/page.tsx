@@ -1,5 +1,4 @@
 import { Metadata } from "next";
-import Link from "next/link";
 import {
   BookOpen,
   Download,
@@ -12,7 +11,7 @@ import {
   isUnsignedAliyunOssUrl,
   loadAndroidReleaseRawConfig,
 } from "@/lib/android-release";
-import AppPreviewGallery from "./AppPreviewGallery";
+import AppPreviewGallery from "@/components/ui/AppPreviewGallery";
 import DownloadClient, { type DownloadReleaseProps } from "./DownloadClient";
 
 export const dynamic = "force-dynamic";
@@ -20,8 +19,31 @@ export const dynamic = "force-dynamic";
 export const metadata: Metadata = {
   title: "下载远路播客 Android App | 远路",
   description:
-    "下载远路播客官方 Android 客户端：整集离线缓存、精读听写双语字幕、AI 语音跟读评测与播客精讲，与网页版和微信小程序实时同步。",
+    "下载远路播客 Android 版。登录普通账号即可免费在线收听完整的公开剧集，跟着双语字幕逐句精听、循环播放难句、练习听写。",
 };
+
+const PREVIEW_SLIDES = [
+  {
+    src: "/static/images/app-preview/discover.jpg",
+    title: "精选播客广场",
+    subtitle: "BBC、NPR 等原声分级节目，按兴趣轻松发现",
+  },
+  {
+    src: "/static/images/app-preview/player.jpg",
+    title: "沉浸全屏播放器",
+    subtitle: "下滑收起、倍速循环、定时关闭与字幕直达",
+  },
+  {
+    src: "/static/images/app-preview/intensive.jpg",
+    title: "双语精读与听写",
+    subtitle: "词级扫光高亮、点词即查、单句循环精听",
+  },
+  {
+    src: "/static/images/app-preview/speech.jpg",
+    title: "AI 音素级语音评测",
+    subtitle: "准确度/流利度打分，逐词纠错与音素诊断",
+  },
+];
 
 const APP_FEATURES = [
   {
@@ -134,9 +156,11 @@ export default function DownloadAppPage() {
             <h1 className="text-2xl sm:text-3xl font-bold text-ink-900 dark:text-ink-100 mt-4 mb-2.5">
               下载远路播客 App
             </h1>
-            <p className="text-sm sm:text-base text-ink-500 dark:text-ink-400 leading-relaxed max-w-2xl mx-auto">
-              把整集原声播客、双语精读听写、AI 语音评测与复习工具装进口袋。
-              同一账号登录，网页版、微信小程序与 App 数据实时互通。
+            <p className="text-sm sm:text-base text-ink-600 dark:text-ink-300 leading-relaxed max-w-2xl mx-auto">
+              <strong className="block font-semibold text-ink-900 dark:text-ink-100 mb-1">
+                在线收听、逐句精听和听写这三项核心功能完全免费。
+              </strong>
+              登录普通账号，就能完整收听公开剧集，跟着双语字幕反复听难句，再逐词写下听到的内容。
             </p>
           </div>
 
@@ -144,12 +168,12 @@ export default function DownloadAppPage() {
         </section>
 
         {/* 真机手机边框截图画廊 */}
-        <AppPreviewGallery />
+        <AppPreviewGallery slides={PREVIEW_SLIDES} />
 
         {/* 核心亮点 */}
         <section className="space-y-5">
           <h2 className="text-xl font-bold text-ink-900 dark:text-ink-100 text-center">
-            Android App 核心体验
+            Android App 功能一览
           </h2>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
             {APP_FEATURES.map((feature) => (
@@ -169,38 +193,6 @@ export default function DownloadAppPage() {
               </div>
             ))}
           </div>
-        </section>
-
-        {/* 多端入口与 APP 备案信息 */}
-        <section className="text-center space-y-2.5 pt-2 text-xs text-ink-500 dark:text-ink-400">
-          <p>
-            也可以直接使用{" "}
-            <Link
-              href="/discover"
-              className="text-primary-600 dark:text-primary-400 font-medium hover:underline"
-            >
-              网页版
-            </Link>{" "}
-            或{" "}
-            <Link
-              href="/app"
-              className="text-primary-600 dark:text-primary-400 font-medium hover:underline"
-            >
-              微信小程序
-            </Link>
-            ，账号与会员权益全端互通。
-          </p>
-          <p>
-            APP 备案号：
-            <a
-              href="https://beian.miit.gov.cn/"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="hover:text-primary-600 dark:hover:text-primary-400 underline underline-offset-2 transition-colors"
-            >
-              滇ICP备2023001663号-4A
-            </a>
-          </p>
         </section>
       </div>
     </div>

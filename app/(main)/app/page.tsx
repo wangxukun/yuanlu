@@ -7,6 +7,7 @@ import {
   Headphones,
   GraduationCap,
 } from "lucide-react";
+import AppPreviewGallery from "@/components/ui/AppPreviewGallery";
 import MiniProgramQr from "./MiniProgramQr";
 
 // ---------------------------------------------------------------------------
@@ -62,6 +63,29 @@ const FEATURES = [
     icon: GraduationCap,
     title: "复习巩固",
     description: "生词本、句子本与间隔复习,闪卡闯关,学过的真正留下",
+  },
+];
+
+const PREVIEW_SLIDES = [
+  {
+    src: "/static/images/weapp-preview/soundbite-reels.jpg",
+    title: "原声微流",
+    subtitle: "上下滑切换原声片段，看双语字幕，跟读后查看逐词评分。",
+  },
+  {
+    src: "/static/images/weapp-preview/review-flashcards.jpg",
+    title: "温故闪卡",
+    subtitle: "优先复习到期生词，听原声回忆词义，再翻面核对。",
+  },
+  {
+    src: "/static/images/weapp-preview/blind-listening.jpg",
+    title: "盲听特训",
+    subtitle: "先听原声，再对照原文查看听对、听错和漏听的词。",
+  },
+  {
+    src: "/static/images/weapp-preview/pronunciation-profile.jpg",
+    title: "发音能力画像",
+    subtitle: "用雷达图查看准确度、流利度和语速等评测表现。",
   },
 ];
 
@@ -128,6 +152,11 @@ export default function MiniProgramLandingPage() {
             </div>
           </div>
         </section>
+
+        <AppPreviewGallery
+          heading="微信小程序界面预览"
+          slides={PREVIEW_SLIDES}
+        />
 
         {/* 功能亮点 */}
         <section className="space-y-5">

@@ -4,20 +4,13 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Megaphone, X } from "lucide-react";
 
-// ---------------------------------------------------------------------------
-// 全站公告横幅 —— 广播收件箱只覆盖注册用户,游客(未登录)拿不到通知行,
-// 游客可达的公告走这条横幅:内容与 /app 落地页同源,点击跳转。
-// 换公告时改 id(变了会对所有人重新展示,旧的关闭状态失效)+ 文案 + 链接。
-//
-// [恢复上线 2026-11-23] 小程序整改(类目申诉)通过、恢复服务,横幅重新开启。
-// id 已换新(weapp-recovery-2026-11):对所有人重新展示,旧的关闭状态失效。
-// ---------------------------------------------------------------------------
+// Give each announcement a new ID so dismissing an earlier one won't hide it.
 const ANNOUNCEMENT_ENABLED = true;
 
 const ANNOUNCEMENT = {
-  id: "android-app-launch-2026-11",
-  text: "远路播客 Android App 正式发布：支持离线缓存、双语精听与 AI 语音评测",
-  cta: "立即下载 →",
+  id: "android-free-listening-2026-12",
+  text: "登录远路播客 Android 版，即可免费收听公开剧集、逐句精听和听写。",
+  cta: "下载与安装说明 →",
   href: "/download",
 };
 const STORAGE_KEY = "yuanlu:announcement-dismissed";
@@ -41,14 +34,14 @@ export default function AnnouncementBanner() {
 
   return (
     <div className="w-full bg-primary-600 dark:bg-primary-700 text-white text-sm">
-      <div className="container mx-auto px-4 py-2 flex items-center justify-center gap-2 relative">
+      <div className="container mx-auto pl-4 pr-10 sm:px-10 py-2 flex items-center justify-center gap-2 relative">
         <Megaphone className="w-4 h-4 shrink-0" />
         <Link
           href={ANNOUNCEMENT.href}
-          className="truncate py-0.5 hover:underline"
+          className="min-w-0 py-0.5 hover:underline"
         >
           {ANNOUNCEMENT.text}
-          <span className="ml-1 font-bold whitespace-nowrap">
+          <span className="ml-1 inline-block font-bold whitespace-nowrap">
             {ANNOUNCEMENT.cta}
           </span>
         </Link>
