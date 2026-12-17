@@ -32,4 +32,10 @@ npx tsx scripts/corpus/embed-corpus.ts
 
 两份 embed 脚本只扫描 NULL 向量，已有英文/标题/导读改变不会自动重算向量；修订输入时安排对应行重算，不能宣称重跑即更新全部向量。相同 run 的标注也按 clipid/sceneKey 跳过已完成项，文本变化应核对是否需要新 run。
 
+embed 依赖 SiliconFlow 家宽直连；线路被干扰时（TCP 443 通但 TLS 握手黑洞，云南移动 2026-12-17 实测）改走 `.local/remote-embed.cjs` ECS 中继，勿换 key/开 VPN（VPN 出口被 SiliconFlow GeoDNS 海外节点同样阻断）。
+
+## 欠账对账
+
+入库前后用 `.local/corpus-gap-audit.ts`（只读）按节目盘点 ingest/annotate/向量三类欠账，产物 `.local/corpus-gap-audit-<日期>.txt`。已知预期残余：A1/A2 超短句集零切片（门禁使然，勿放宽）；OSS 字幕损坏集每趟被选中并跳过（先修字幕文件再 `--episode=<id>` 单集补）。
+
 水位是实时数据库状态，不写固定总量/耗时/价格。模型、门禁与评测要求见 [语料索引](../../../语料工厂任务清单.md)。
