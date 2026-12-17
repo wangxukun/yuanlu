@@ -31,7 +31,12 @@ for (const line of fs
 
 const VLLM_BASE = process.env.VLLM_BASE || "http://127.0.0.1:8000/v1";
 const VLLM_MODEL = process.env.VLLM_MODEL || "qwen25-14b-awq";
-const PIPELINE_VERSION = "corpus-annot-v1";
+// [2026-12-16] v2：prompt 按实际窗口句数生成（v1 硬编码「6 句」，剧集尾部 1-5 句窗口
+// 模型忠实返回 6 项 → 数量校验必拒 → 集尾永久欠账）。n=6 时 prompt 与 v1 逐字节一致，已完成切片不重标
+// [2026-12-17] v3：response_format 升 json_schema（vLLM guided decoding）——temp=0 下模型仍
+// 违反「受控枚举」指令发明话题 key（finance/law_and_order/gardening/food_culture/nature…长尾不可枚举），
+// 解码期约束把 s 机械锁死在枚举内，枚举外失败根除
+const PIPELINE_VERSION = "corpus-annot-v3";
 const WINDOW = 6;
 const STRIDE = 5;
 
@@ -39,11 +44,38 @@ const STRIDE = 5;
 import { SCENARIO_TAXONOMY } from "../../core/corpus/scenario-taxonomy";
 const ENUM_TEXT = SCENARIO_TAXONOMY.map((s) => `${s.key}(${s.zh})`).join(" / ");
 
-const SYSTEM_PROMPT = `你是英语播客语料的策展标注器。给你同一剧集里连续的 ${WINDOW} 句切片（含中译），逐句输出两个标注：
+// guided decoding schema：s 锁死枚举；i/w 类型锁定，数值范围与数量覆盖仍由代码校验
+const GUIDED_SCHEMA = {
+  name: "clip_annotations",
+  schema: {
+    type: "object",
+    properties: {
+      items: {
+        type: "array",
+        items: {
+          type: "object",
+          properties: {
+            i: { type: "integer" },
+            w: { type: "number" },
+            s: { type: "string", enum: SCENARIO_TAXONOMY.map((t) => t.key) },
+          },
+          required: ["i", "w", "s"],
+          additionalProperties: false,
+        },
+      },
+    },
+    required: ["items"],
+    additionalProperties: false,
+  },
+};
+
+const systemPrompt = (
+  n: number,
+) => `你是英语播客语料的策展标注器。给你同一剧集里连续的 ${n} 句切片（含中译），逐句输出两个标注：
 1. worthy：值得英语学习者跟读学吗？——自然完整口语句 0.7-1.0；教学讲解/叙述但自然 0.5-0.7；旁白导航（Now let's hear.../Let's recap.../Imagine you...）/广告口播/碎句罗列 0.0-0.3；
 2. scenario：该句所属场景，从受控枚举选一个 key（按句子的交际场景判，不按话题词）：
 ${ENUM_TEXT}
-输出严格 JSON：{"items":[{"i":1,"w":0.85,"s":"dining"},...]}，i=输入序号，数组必须覆盖全部 ${WINDOW} 句。只输出 JSON。`;
+输出严格 JSON：{"items":[{"i":1,"w":0.85,"s":"dining"},...]}，i=输入序号，数组必须覆盖全部 ${n} 句。只输出 JSON。`;
 
 interface ClipRow {
   clipid: string;
@@ -70,12 +102,12 @@ async function callVllm(
         body: JSON.stringify({
           model: VLLM_MODEL,
           messages: [
-            { role: "system", content: SYSTEM_PROMPT },
+            { role: "system", content: systemPrompt(sentences.length) },
             { role: "user", content: user },
           ],
           temperature: 0,
           max_tokens: 800,
-          response_format: { type: "json_object" },
+          response_format: { type: "json_schema", json_schema: GUIDED_SCHEMA },
         }),
       });
       if (!res.ok) throw new Error(`vllm ${res.status}`);
@@ -144,8 +176,20 @@ async function main() {
 
   const { PrismaClient } = await import("@prisma/client");
   const prisma = new PrismaClient();
+
+  // [2026-12-17] 失败集隔离名单：temperature=0 下窗口失败是确定性的（枚举外 key 等），
+  // 不落名单则每趟 attempt（含瞬断重启）都重扫全表、在旧失败窗上空烧 GPU。
+  // 集级粒度（同集内容同构，一窗毒即跳过全集剩余）；枚举扩充/红线决策后
+  // 删 .local/annotate/<run>/clips-skip-episodes.txt 即全部重新纳入。
+  const skipPath = path.join(runDir, "clips-skip-episodes.txt");
+  const skipEpisodes = new Set<string>(
+    fs.existsSync(skipPath)
+      ? fs.readFileSync(skipPath, "utf-8").split("\n").filter(Boolean)
+      : [],
+  );
+  let skippedEpisodes = 0;
   console.log(
-    `[annotate-clips] run=${run} 已完成 ${done.size}，枚举 ${SCENARIO_TAXONOMY.length} 个 ｜ ${VLLM_MODEL} @ ${VLLM_BASE}`,
+    `[annotate-clips] run=${run} 已完成 ${done.size}，枚举 ${SCENARIO_TAXONOMY.length} 个，隔离名单 ${skipEpisodes.size} 集 ｜ ${VLLM_MODEL} @ ${VLLM_BASE}`,
   );
 
   // 逐集滑窗（按集分组保上下文连贯）
@@ -156,6 +200,10 @@ async function main() {
   const t0 = Date.now();
 
   outer: for (const { episodeid } of episodes) {
+    if (skipEpisodes.has(episodeid)) {
+      skippedEpisodes++;
+      continue;
+    }
     const clips = await prisma.corpus_clips.findMany({
       where: { episodeid },
       select: {
@@ -185,10 +233,12 @@ async function main() {
           return { win, items: await callVllm(payload) };
         }),
       );
+      let groupFailed = false;
       for (const { win, items } of results) {
         windows++;
         if (!items) {
           failedWindows++;
+          groupFailed = true;
           continue;
         }
         for (const it of items) {
@@ -207,6 +257,16 @@ async function main() {
           produced++;
         }
       }
+      // 本组有窗失败 → 落隔离名单并跳过本集剩余窗口（同集大概率同因失败；
+      // 枚举决策后删名单文件重跑即恢复）
+      if (groupFailed) {
+        if (!skipEpisodes.has(episodeid)) {
+          skipEpisodes.add(episodeid);
+          fs.appendFileSync(skipPath, episodeid + "\n");
+        }
+        console.log(`  ⚠ 集隔离 ${episodeid}（累计 ${skipEpisodes.size} 集）`);
+        continue outer;
+      }
       if (produced % 2000 < WINDOW * 4) {
         const rate = produced / ((Date.now() - t0) / 60000);
         console.log(
@@ -218,7 +278,7 @@ async function main() {
   }
   out.end();
   console.log(
-    `[annotate-clips] 完成：+${produced} 句 / ${windows} 窗（失败 ${failedWindows}）→ ${outPath}`,
+    `[annotate-clips] 完成：+${produced} 句 / ${windows} 窗（失败 ${failedWindows}，隔离 ${skipEpisodes.size} 集、本趟跳过 ${skippedEpisodes}）→ ${outPath}`,
   );
   await prisma.$disconnect();
 }

@@ -1,9 +1,12 @@
 // yuanlu/core/corpus/scenario-taxonomy.ts
 
 /**
- * [M2/T2.3] 受控场景枚举（≤30，双端同源：4090 标注 prompt / weapp 场景胶囊 / 检索 facet 共用）。
+ * [M2/T2.3] 受控场景枚举（双端同源：4090 标注 prompt / weapp 场景胶囊 / 检索 facet 共用）。
  * 裁决口径：CORPUS §一 #1——scenario_tag 收敛为受控枚举，替换现 situationTag 的剧集 tag 污染。
  * 变更纪律：新增/改名须评审（枚举即 API 契约）；key 稳定不改义。
+ * [2026-12-16] 评审通过新增 2 key（30→32）：storytelling（故事朗读——Dramas/Stories 类 96 集内容
+ * 模型坚持产出而枚举缺失，致切片标注永久失败积压）、advertising（广告口播——各节目赞助商段落，
+ * 句子 worthyScore 本就 0.0-0.3，运行时被 0.4 门禁自然过滤，不污染学习场景）。
  */
 export interface ScenarioEnum {
   key: string;
@@ -41,6 +44,8 @@ export const SCENARIO_TAXONOMY: ScenarioEnum[] = [
   { key: "history", zh: "历史故事" },
   { key: "psychology", zh: "心理成长" },
   { key: "city_life", zh: "城市生活" },
+  { key: "storytelling", zh: "讲故事朗读" },
+  { key: "advertising", zh: "广告口播" },
 ];
 
 export const SCENARIO_KEYS = SCENARIO_TAXONOMY.map((s) => s.key);
