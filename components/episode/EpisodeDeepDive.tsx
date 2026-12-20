@@ -32,23 +32,8 @@ import {
   XCircle,
 } from "lucide-react";
 import { useUIStore } from "@/store/ui-store";
-
-interface DeepDiveContent {
-  vocabulary: {
-    word: string;
-    phonetic?: string;
-    meaning: string;
-    reason?: string;
-  }[];
-  sentences: { text: string; analysis: string }[];
-  shadowing: { text: string; reason?: string }[];
-  quiz: {
-    question: string;
-    options: string[];
-    answer: number;
-    explanation?: string;
-  }[];
-}
+import type { DeepDiveContent } from "@/core/episode/episode-deep-dive.service";
+import EpisodeDeepDiveStudy from "./EpisodeDeepDiveStudy";
 
 /** 精讲模块元数据：key 与 DeepDiveContent 字段一一对应，供标签过滤使用 */
 const FILTER_SECTIONS = [
@@ -61,7 +46,15 @@ const FILTER_SECTIONS = [
 type FilterKey = (typeof FILTER_SECTIONS)[number]["key"];
 type ActiveFilter = FilterKey | "all";
 
-export default function EpisodeDeepDive({ episodeid }: { episodeid: string }) {
+export default function EpisodeDeepDive({
+  episodeid,
+  episodeTitle,
+  audioUrl,
+}: {
+  episodeid: string;
+  episodeTitle?: string;
+  audioUrl?: string;
+}) {
   const { data: session } = useSession();
   const [content, setContent] = useState<DeepDiveContent | null>(null);
   const [isLoading, setIsLoading] = useState(false);
@@ -81,14 +74,12 @@ export default function EpisodeDeepDive({ episodeid }: { episodeid: string }) {
     if (content || isLoading) return;
     setIsLoading(true);
     try {
+      const url = `/api/episode/deep-dive?episodeid=${encodeURIComponent(episodeid)}`;
       // 先静默探测缓存（后端 probe=1 只查库不触发 LLM）：未命中才展示
       // "首次生成约需 30-60 秒"；命中（绝大多数请求路径）安静加载，
       // 避免该提示一闪而过
       try {
-        const probeRes = await fetch(
-          `/api/episode/deep-dive?episodeid=${episodeid}&probe=1`,
-          { cache: "no-store" },
-        );
+        const probeRes = await fetch(`${url}&probe=1`, { cache: "no-store" });
         if (probeRes.status === 403) {
           // 免费锁定或会员态过期缝隙：弹窗承接（埋点内置），不再发主请求
           useUIStore.getState().openPremiumModal("episode_deep_dive");
@@ -100,7 +91,7 @@ export default function EpisodeDeepDive({ episodeid }: { episodeid: string }) {
         // 探测网络异常不阻断：保守按未缓存口径继续，由主请求错误口径兜底
         setIsGenerating(true);
       }
-      const res = await fetch(`/api/episode/deep-dive?episodeid=${episodeid}`, {
+      const res = await fetch(`${url}&details=1`, {
         cache: "no-store",
       });
       const json = await res.json().catch(() => null);
@@ -237,97 +228,13 @@ export default function EpisodeDeepDive({ episodeid }: { episodeid: string }) {
         {/* ── 展开内容（无卡片容器，随 activeFilter 过滤） ── */}
         {isOpen && (
           <div className="flex flex-col gap-8">
-            {/* ── 难点词汇预扫 ── */}
-            {show("vocabulary") && content.vocabulary.length > 0 && (
-              <div>
-                <h3 className="text-xs font-bold text-ink-500 dark:text-ink-400 uppercase tracking-widest mb-4">
-                  难点词汇预扫
-                </h3>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                  {content.vocabulary.map((v, i) => (
-                    <div
-                      key={i}
-                      className="rounded-xl bg-ink-50 dark:bg-ink-950/40 border border-ink-100 dark:border-ink-800 p-4"
-                    >
-                      <div className="flex items-baseline gap-2 flex-wrap">
-                        <span className="font-bold text-primary-600 dark:text-primary-300">
-                          {v.word}
-                        </span>
-                        {v.phonetic && (
-                          <span className="text-xs text-ink-400 dark:text-ink-500 font-mono">
-                            {v.phonetic}
-                          </span>
-                        )}
-                      </div>
-                      <p className="text-sm text-ink-700 dark:text-ink-300 mt-1.5 leading-relaxed">
-                        {v.meaning}
-                      </p>
-                      {v.reason && (
-                        <p className="text-xs text-ink-500 dark:text-ink-400 mt-1.5 leading-relaxed">
-                          {v.reason}
-                        </p>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {/* ── 长难句拆解 ── */}
-            {show("sentences") && content.sentences.length > 0 && (
-              <div>
-                <h3 className="text-xs font-bold text-ink-500 dark:text-ink-400 uppercase tracking-widest mb-4">
-                  长难句拆解
-                </h3>
-                <div className="space-y-3">
-                  {content.sentences.map((s, i) => (
-                    <div
-                      key={i}
-                      className="rounded-xl bg-ink-50 dark:bg-ink-950/40 border-l-4 border-l-primary-400 dark:border-l-primary-600 p-4"
-                    >
-                      <p className="text-sm font-semibold text-ink-800 dark:text-ink-200 leading-relaxed">
-                        {s.text}
-                      </p>
-                      <p className="text-sm text-ink-500 dark:text-ink-400 mt-2.5 leading-relaxed">
-                        {s.analysis}
-                      </p>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {/* ── 本集跟读句推荐 ── */}
-            {show("shadowing") && content.shadowing.length > 0 && (
-              <div>
-                <h3 className="text-xs font-bold text-ink-500 dark:text-ink-400 uppercase tracking-widest mb-4">
-                  本集跟读句推荐
-                </h3>
-                <div className="space-y-2.5">
-                  {content.shadowing.map((s, i) => (
-                    <div
-                      key={i}
-                      className="rounded-xl bg-ink-50 dark:bg-ink-950/40 p-4 flex items-start gap-3"
-                    >
-                      <Headphones
-                        size={16}
-                        className="text-primary-500 shrink-0 mt-0.5"
-                      />
-                      <div>
-                        <p className="text-sm font-medium text-ink-800 dark:text-ink-200 leading-relaxed">
-                          {s.text}
-                        </p>
-                        {s.reason && (
-                          <p className="text-xs text-ink-500 dark:text-ink-400 mt-1">
-                            {s.reason}
-                          </p>
-                        )}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
+            <EpisodeDeepDiveStudy
+              episodeid={episodeid}
+              episodeTitle={episodeTitle}
+              audioUrl={audioUrl}
+              content={content}
+              activeFilter={activeFilter}
+            />
 
             {/* ── 理解测验 ── */}
             {show("quiz") && content.quiz.length > 0 && (

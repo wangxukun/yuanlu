@@ -337,7 +337,12 @@ const parseSrt = (srtText: string): SubtitleItem[] => {
  * 合并字幕
  * @param episode
  */
-export async function mergeSubtitles(episode: Episode) {
+export async function mergeSubtitles(
+  episode: Pick<
+    Episode,
+    "subtitleBilingualUrl" | "subtitleEnUrl" | "subtitleZhUrl"
+  >,
+) {
   // 1. 优先使用双语 JSON 字幕
   if (episode.subtitleBilingualUrl) {
     try {

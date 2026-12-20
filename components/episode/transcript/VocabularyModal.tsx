@@ -16,6 +16,7 @@ interface VocabularyModalProps {
   isLoadingDefinition: boolean;
   isSaving: boolean;
   isSaved?: boolean;
+  canSave?: boolean;
   episodeTitle?: string;
   onSave: () => void;
   onComplete?: () => void;
@@ -29,6 +30,7 @@ export function VocabularyModal({
   isLoadingDefinition,
   isSaving,
   isSaved = false,
+  canSave = true,
   episodeTitle,
   onSave,
   onComplete,
@@ -57,12 +59,19 @@ export function VocabularyModal({
           <div className="flex items-center gap-1 shrink-0 ml-2">
             <button
               onClick={onSave}
-              disabled={isSaving || isSaved}
+              disabled={isSaving || isSaved || !canSave}
               className={clsx(
                 "btn btn-sm btn-ghost btn-square",
-                isSaved && "text-primary-600 dark:text-primary-400 cursor-default hover:bg-transparent",
+                isSaved &&
+                  "text-primary-600 dark:text-primary-400 cursor-default hover:bg-transparent",
               )}
-              title={isSaved ? "已在生词本中" : "保存生词"}
+              title={
+                isSaved
+                  ? "已在生词本中"
+                  : canSave || isLoadingDefinition
+                    ? "保存生词"
+                    : "查词成功后可保存"
+              }
             >
               {isSaving ? (
                 <span className="loading loading-spinner loading-xs" />

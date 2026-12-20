@@ -54,6 +54,7 @@ export async function GET(req: NextRequest) {
     const result = await episodeDeepDiveService.getDeepDive(
       guard.session.user,
       episodeid,
+      req.nextUrl.searchParams.get("details") === "1",
     );
 
     if (!result.ok) {

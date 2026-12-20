@@ -52,6 +52,12 @@ export const sentencesService = {
     };
     if (input.subtitleId != null) {
       where.subtitleId = input.subtitleId;
+    } else if (input.matchByRange) {
+      // 精讲句可能跨字幕，或只占一条字幕的一部分，不能误删同一起点的整条字幕。
+      where.subtitleId = null;
+      where.startTime = input.startTime;
+      where.endTime = input.endTime;
+      where.enText = input.enText;
     } else {
       where.startTime = input.startTime;
     }
@@ -249,7 +255,12 @@ export const sentencesService = {
     const [saved, tagRows] = await Promise.all([
       prisma.savedSentence.findMany({
         where: { userid: userId, episodeid },
-        select: { subtitleId: true, startTime: true },
+        select: {
+          subtitleId: true,
+          startTime: true,
+          endTime: true,
+          enText: true,
+        },
       }),
       prisma.savedSentence.findMany({
         where: { userid: userId },
@@ -263,7 +274,8 @@ export const sentencesService = {
 
     const allTags = Array.from(new Set(tagRows.flatMap((r) => r.tags)));
 
-    return { subtitleIds, allTags };
+    const ranges = saved.filter((s) => s.subtitleId == null);
+    return { subtitleIds, ranges, allTags };
   },
 };
 

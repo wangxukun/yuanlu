@@ -91,7 +91,12 @@ export default async function EpisodePage({
             <ShowNotes episode={episode} />
 
             {/* [P3-i②] AI 深度精讲（PRO 专属，免费锁定承接） */}
-            <EpisodeDeepDive episodeid={episode.episodeid} />
+            <EpisodeDeepDive
+              key={episode.episodeid}
+              episodeid={episode.episodeid}
+              episodeTitle={episode.title}
+              audioUrl={episode.audioUrl}
+            />
 
             {/* Discussion Module */}
             <section className="rounded-2xl flex flex-col gap-8">

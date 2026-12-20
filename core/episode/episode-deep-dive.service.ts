@@ -24,7 +24,12 @@ import prisma from "@/lib/prisma";
 import { isPremiumUser } from "@/core/auth/guard";
 import { mergeSubtitles } from "@/lib/data";
 import { generateSignatureUrl } from "@/lib/oss";
-import { Episode } from "@/core/episode/episode.entity";
+import type { episode as EpisodeRow } from "@prisma/client";
+import type { MergedSubtitleItem } from "@/lib/types";
+import {
+  createDeepDiveSubtitleMatcher,
+  type DeepDiveSentenceSource,
+} from "./deep-dive-subtitles";
 
 export interface DeepDiveVocabItem {
   word: string;
@@ -32,12 +37,15 @@ export interface DeepDiveVocabItem {
   meaning: string;
   reason?: string;
 }
-export interface DeepDiveSentenceItem {
+interface DeepDiveQuote {
   text: string;
+  translation?: string;
+  source?: DeepDiveSentenceSource | null;
+}
+export interface DeepDiveSentenceItem extends DeepDiveQuote {
   analysis: string;
 }
-export interface DeepDiveShadowingItem {
-  text: string;
+export interface DeepDiveShadowingItem extends DeepDiveQuote {
   reason?: string;
 }
 export interface DeepDiveQuizItem {
@@ -78,25 +86,30 @@ const SYSTEM_PROMPT = `你是一位资深英语播客精讲教师。根据提供
 输出严格为 JSON 对象，包含四个数组：
 {
   "vocabulary": [{ "word": "剧中难点词", "phonetic": "音标", "meaning": "中文释义", "reason": "为什么难/易错点" }],
-  "sentences": [{ "text": "字幕中的原句", "analysis": "中文拆解句子结构与语法难点" }],
-  "shadowing": [{ "text": "字幕中的原句", "reason": "为什么值得跟读" }],
+  "sentences": [{ "text": "字幕中的原句", "translation": "完整中文译文", "analysis": "中文拆解句子结构与语法难点" }],
+  "shadowing": [{ "text": "字幕中的原句", "translation": "完整中文译文", "reason": "为什么值得跟读" }],
   "quiz": [{ "question": "中文提问（考查理解）", "options": ["四个选项"], "answer": 0, "explanation": "中文解析" }]
 }
 要求：
 - vocabulary 5-8 个：选学习者真正会卡住的词（习语/搭配/多义词），不选基础词；
-- sentences 2-4 句：挑最长最难的结构句，逐层拆解；
+- sentences 2-4 句：挑最长最难的结构句，逐层拆解。text 必须逐字取自一条字幕或连续的字幕，不改写、不省略；
 - shadowing 3-5 句：必须逐字取自字幕原文，优先选发音清晰、表达地道的短句；
+- translation 只写与 text 对应的自然中文译文，语法分析和跟读理由写在各自字段；
 - quiz 3-5 题：考查对本集内容的理解，answer 为正确选项的下标（0-3）；
 - 全部中文说明，术语可保留英文。`;
 
-async function callLlm(prompt: string): Promise<Partial<DeepDiveContent>> {
+async function callLlm<T>(
+  prompt: string,
+  systemPrompt = SYSTEM_PROMPT,
+  timeoutMs = LLM_TIMEOUT_MS,
+): Promise<T> {
   const apiKey = process.env.DEEPSEEK_API_KEY;
   const baseUrl = process.env.DEEPSEEK_BASE_URL || "https://api.deepseek.com";
   const modelName = process.env.DEEPSEEK_MODEL || "deepseek-chat";
   if (!apiKey) throw new Error("DEEPSEEK_API_KEY is not configured");
 
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), LLM_TIMEOUT_MS);
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const response = await fetch(`${baseUrl}/chat/completions`, {
       method: "POST",
@@ -108,7 +121,7 @@ async function callLlm(prompt: string): Promise<Partial<DeepDiveContent>> {
       body: JSON.stringify({
         model: modelName,
         messages: [
-          { role: "system", content: SYSTEM_PROMPT },
+          { role: "system", content: systemPrompt },
           { role: "user", content: prompt },
         ],
         response_format: { type: "json_object" },
@@ -123,7 +136,7 @@ async function callLlm(prompt: string): Promise<Partial<DeepDiveContent>> {
     const result = await response.json();
     const content = result.choices?.[0]?.message?.content;
     if (!content) throw new Error("Empty LLM response");
-    return JSON.parse(content) as Partial<DeepDiveContent>;
+    return JSON.parse(content) as T;
   } finally {
     clearTimeout(timer);
   }
@@ -158,6 +171,8 @@ function sanitize(
   )
     .map((s) => ({
       text: str((s as DeepDiveSentenceItem).text, 400),
+      translation:
+        str((s as DeepDiveSentenceItem).translation, 600) || undefined,
       analysis: str((s as DeepDiveSentenceItem).analysis, 500),
     }))
     .filter((s) => s.text && s.analysis)
@@ -169,6 +184,8 @@ function sanitize(
   )
     .map((s) => ({
       text: str((s as DeepDiveShadowingItem).text, 400),
+      translation:
+        str((s as DeepDiveShadowingItem).translation, 600) || undefined,
       reason: str((s as DeepDiveShadowingItem).reason, 160) || undefined,
     }))
     .filter(
@@ -201,6 +218,134 @@ function sanitize(
     .slice(0, MAX_QUIZ);
 
   return { vocabulary, sentences, shadowing, quiz };
+}
+
+async function loadSubtitles(
+  episode: Pick<
+    EpisodeRow,
+    | "subtitleBilingualFileName"
+    | "subtitleBilingualUrl"
+    | "subtitleEnFileName"
+    | "subtitleEnUrl"
+    | "subtitleZhFileName"
+    | "subtitleZhUrl"
+  >,
+) {
+  const sign = async (fileName?: string | null, url?: string | null) =>
+    (fileName &&
+      (await generateSignatureUrl(fileName, 3600).catch(() => ""))) ||
+    url ||
+    "";
+  const [subtitleBilingualUrl, subtitleEnUrl, subtitleZhUrl] =
+    await Promise.all([
+      sign(episode.subtitleBilingualFileName, episode.subtitleBilingualUrl),
+      sign(episode.subtitleEnFileName, episode.subtitleEnUrl),
+      sign(episode.subtitleZhFileName, episode.subtitleZhUrl),
+    ]);
+  return mergeSubtitles({ subtitleBilingualUrl, subtitleEnUrl, subtitleZhUrl });
+}
+
+function attachSubtitleDetails(
+  content: DeepDiveContent,
+  subtitles: MergedSubtitleItem[],
+) {
+  const match = createDeepDiveSubtitleMatcher(subtitles);
+  const attach = <T extends DeepDiveQuote>(quote: T): T => {
+    const subtitle = match(quote.text);
+    return {
+      ...quote,
+      source: subtitle?.source ?? null,
+      translation: subtitle?.translation || quote.translation,
+    };
+  };
+  return {
+    ...content,
+    sentences: content.sentences.map(attach),
+    shadowing: content.shadowing.map(attach),
+  };
+}
+
+function missingDetails(content: DeepDiveContent) {
+  return [...content.sentences, ...content.shadowing].some(
+    (quote) => quote.source === undefined || !quote.translation,
+  );
+}
+
+async function translateMissing(
+  content: DeepDiveContent,
+): Promise<DeepDiveContent> {
+  const texts = Array.from(
+    new Set(
+      [...content.sentences, ...content.shadowing]
+        .filter((quote) => !quote.translation)
+        .map((quote) => quote.text),
+    ),
+  );
+  if (!texts.length) return content;
+
+  try {
+    const result = await callLlm<{ translations?: unknown[] }>(
+      JSON.stringify(texts),
+      '将输入 JSON 数组中的每个英文句子翻译成简体中文。原样保留顺序和数量，仅返回 {"translations":["译文", "译文"]}。不要输出任何讲解。',
+      20_000,
+    );
+    if (
+      !Array.isArray(result?.translations) ||
+      result.translations.length !== texts.length
+    )
+      return content;
+    const translations = new Map(
+      texts.map((line, i) => [line, str(result.translations?.[i], 600)]),
+    );
+    const apply = <T extends DeepDiveQuote>(quote: T): T => ({
+      ...quote,
+      translation:
+        quote.translation || translations.get(quote.text) || undefined,
+    });
+    return {
+      ...content,
+      sentences: content.sentences.map(apply),
+      shadowing: content.shadowing.map(apply),
+    };
+  } catch (error) {
+    console.warn("[episode-deep-dive] translation backfill failed:", error);
+    return content;
+  }
+}
+
+const detailBackfills = new Map<string, Promise<DeepDiveContent>>();
+
+async function backfillDetails(
+  episodeid: string,
+  episode: Parameters<typeof loadSubtitles>[0],
+  cached: DeepDiveContent,
+) {
+  const pending = detailBackfills.get(episodeid);
+  if (pending) return pending;
+
+  const enrich = async () => {
+    const needsSubtitles = [...cached.sentences, ...cached.shadowing].some(
+      (quote) => quote.source === undefined,
+    );
+    const subtitles = needsSubtitles
+      ? await loadSubtitles(episode).catch(() => [])
+      : [];
+    const content = await translateMissing(
+      subtitles.length ? attachSubtitleDetails(cached, subtitles) : cached,
+    );
+    await prisma.episode_deep_dives
+      .updateMany({
+        where: { episodeid, content: { equals: cached as unknown as object } },
+        data: { content: content as unknown as object },
+      })
+      .catch((error) =>
+        console.error("[episode-deep-dive] detail cache update failed:", error),
+      );
+    return content;
+  };
+  const backfill = enrich().finally(() => detailBackfills.delete(episodeid));
+  detailBackfills.set(episodeid, backfill);
+  return backfill;
 }
 
 export const episodeDeepDiveService = {
@@ -238,6 +383,7 @@ export const episodeDeepDiveService = {
   async getDeepDive(
     user: { role?: string | null; userid?: string },
     episodeid: string,
+    includeDetails = false,
   ): Promise<DeepDiveResult> {
     if (!(await isPremiumUser(user))) {
       return {
@@ -249,7 +395,17 @@ export const episodeDeepDiveService = {
 
     const episode = await prisma.episode.findUnique({
       where: { episodeid },
-      select: { episodeid: true, title: true, description: true },
+      select: {
+        episodeid: true,
+        title: true,
+        description: true,
+        subtitleBilingualFileName: true,
+        subtitleBilingualUrl: true,
+        subtitleEnFileName: true,
+        subtitleEnUrl: true,
+        subtitleZhFileName: true,
+        subtitleZhUrl: true,
+      },
     });
     if (!episode) {
       return { ok: false, code: "EPISODE_NOT_FOUND", message: "剧集不存在" };
@@ -260,39 +416,20 @@ export const episodeDeepDiveService = {
       where: { episodeid },
     });
     if (cachedRow) {
+      const cached = cachedRow.content as unknown as DeepDiveContent;
       return {
         ok: true,
-        content: cachedRow.content as unknown as DeepDiveContent,
+        content:
+          includeDetails && missingDetails(cached)
+            ? await backfillDetails(episodeid, episode, cached)
+            : cached,
         cached: true,
       };
     }
 
     // 2. 字幕素材（与练习/精听同一条 mergeSubtitles 管道；
     //    mergeSubtitles 直接 fetch URL，须先按 practice-data 同款签名）
-    const full = await prisma.episode.findUnique({ where: { episodeid } });
-    if (!full) {
-      return { ok: false, code: "EPISODE_NOT_FOUND", message: "剧集不存在" };
-    }
-    const [signedBilingual, signedEn, signedZh] = await Promise.all([
-      full.subtitleBilingualFileName
-        ? generateSignatureUrl(full.subtitleBilingualFileName, 3600).catch(
-            () => "",
-          )
-        : Promise.resolve(""),
-      full.subtitleEnFileName
-        ? generateSignatureUrl(full.subtitleEnFileName, 3600).catch(() => "")
-        : Promise.resolve(""),
-      full.subtitleZhFileName
-        ? generateSignatureUrl(full.subtitleZhFileName, 3600).catch(() => "")
-        : Promise.resolve(""),
-    ]);
-    const voiceEpisode = {
-      ...full,
-      subtitleBilingualUrl: signedBilingual || full.subtitleBilingualUrl || "",
-      subtitleEnUrl: signedEn || full.subtitleEnUrl || "",
-      subtitleZhUrl: signedZh || full.subtitleZhUrl || "",
-    };
-    const subtitles = await mergeSubtitles(voiceEpisode as unknown as Episode);
+    const subtitles = await loadSubtitles(episode);
     if (!subtitles || subtitles.length === 0) {
       return {
         ok: false,
@@ -311,7 +448,7 @@ export const episodeDeepDiveService = {
     // 3. LLM 生成（事务外调用，避免长事务占锁；落库前以剧集级咨询锁防并发双生成）
     let raw: Partial<DeepDiveContent>;
     try {
-      raw = await callLlm(
+      raw = await callLlm<Partial<DeepDiveContent>>(
         `<title>${episode.title}</title>\n<description>${episode.description || ""}</description>\n<subtitles>\n${subtitleText}\n</subtitles>`,
       );
     } catch (error) {
@@ -324,7 +461,16 @@ export const episodeDeepDiveService = {
     }
 
     const subtitleTexts = subtitles.map((s) => s.textEn);
-    const content = sanitize(raw, subtitleTexts);
+    const withDetails = attachSubtitleDetails(
+      sanitize(raw, subtitleTexts),
+      subtitles,
+    );
+    withDetails.sentences = withDetails.sentences.filter(
+      (quote) => quote.source,
+    );
+    const content = includeDetails
+      ? await translateMissing(withDetails)
+      : withDetails;
     if (
       content.vocabulary.length === 0 &&
       content.sentences.length === 0 &&

@@ -71,3 +71,7 @@ wxacode/
 # 本地环境记录与测试日志（2026-11-07 提交收口）
 .local/
 LOCAL-ENVIRONMENT.md
+
+# Python 运行产物（字幕精修 skill 等）
+__pycache__/
+*.pyc

@@ -32,6 +32,7 @@ export async function toggleSentenceSave(input: {
   endTime: number;
   enText: string;
   zhText?: string | null;
+  matchByRange?: boolean;
 }): Promise<
   SentenceActionResponse<
     Awaited<ReturnType<typeof sentencesService.toggleSave>>

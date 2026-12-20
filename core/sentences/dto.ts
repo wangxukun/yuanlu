@@ -8,6 +8,7 @@ export const toggleSentenceSaveSchema = z.object({
   endTime: z.number().min(0),
   enText: z.string().min(1),
   zhText: z.string().optional().nullable(),
+  matchByRange: z.boolean().optional(),
 });
 
 /** 更新句子元信息（标签 / 笔记）入参 */
