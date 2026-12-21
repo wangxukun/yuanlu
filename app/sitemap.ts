@@ -1,30 +1,49 @@
 import { MetadataRoute } from "next";
-import { getPodcastsForSitemap } from "@/lib/podcast-service";
+import {
+  getEpisodesForSitemap,
+  getPodcastsForSitemap,
+} from "@/lib/podcast-service";
 
-const BASE_URL = process.env.NEXT_PUBLIC_BASE_URL || "http://localhost:3000"; // 替换为你的真实域名
+const BASE_URL = (
+  process.env.NEXT_PUBLIC_BASE_URL || "https://www.wxkzd.com"
+).replace(/\/+$/, "");
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   let podcastEntries: MetadataRoute.Sitemap = [];
+  let episodeEntries: MetadataRoute.Sitemap = [];
 
-  // 如果没有 DATABASE_URL (如 CI/CD 构建环境)，跳过数据库查询避免构建失败
+  // Skip database queries when DATABASE_URL is unavailable (e.g., CI build environments)
   if (process.env.DATABASE_URL) {
     try {
-      const podcasts = await getPodcastsForSitemap();
+      const [podcasts, episodes] = await Promise.all([
+        getPodcastsForSitemap(),
+        getEpisodesForSitemap(),
+      ]);
+
       podcastEntries = podcasts.map((podcast) => ({
         url: `${BASE_URL}/podcast/${podcast.podcastid}`,
         lastModified: new Date(podcast.createAt || Date.now()),
         changeFrequency: "weekly",
         priority: 0.8,
       }));
+
+      episodeEntries = episodes.map((episode) => ({
+        url: `${BASE_URL}/episode/${episode.episodeid}`,
+        lastModified: new Date(
+          episode.updateAt ||
+            episode.publishAt ||
+            episode.createAt ||
+            Date.now(),
+        ),
+        changeFrequency: "monthly",
+        priority: 0.7,
+      }));
     } catch (e) {
-      console.error(
-        "Failed to generate podcast sitemap entries during build:",
-        e,
-      );
+      console.error("Failed to generate sitemap entries during build:", e);
     }
   }
 
-  // 静态路由
+  // Static public routes
   const staticRoutes: MetadataRoute.Sitemap = [
     {
       url: BASE_URL,
@@ -38,7 +57,13 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       changeFrequency: "daily",
       priority: 0.9,
     },
+    {
+      url: `${BASE_URL}/download`,
+      lastModified: new Date(),
+      changeFrequency: "weekly",
+      priority: 0.8,
+    },
   ];
 
-  return [...staticRoutes, ...podcastEntries];
+  return [...staticRoutes, ...podcastEntries, ...episodeEntries];
 }

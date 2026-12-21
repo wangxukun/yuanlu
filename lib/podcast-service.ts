@@ -312,3 +312,24 @@ export async function getPodcastsForSitemap() {
   });
   return podcasts;
 }
+
+/**
+ * Fetch published episodes for sitemap generation directly from the database.
+ */
+export async function getEpisodesForSitemap(limit = 20000) {
+  return prisma.episode.findMany({
+    where: {
+      status: "published",
+    },
+    select: {
+      episodeid: true,
+      updateAt: true,
+      publishAt: true,
+      createAt: true,
+    },
+    orderBy: {
+      publishAt: Prisma.SortOrder.desc,
+    },
+    take: limit,
+  });
+}

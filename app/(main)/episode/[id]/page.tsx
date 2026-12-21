@@ -20,12 +20,26 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     notFound();
   }
 
+  const podcastTitle = episode.podcast?.title || "远路播客";
+  const rawDescription = (episode.description || "").trim();
+  const baseDescription = rawDescription
+    ? rawDescription.length > 130
+      ? `${rawDescription.slice(0, 130)}...`
+      : rawDescription
+    : `${episode.title} - ${podcastTitle}`;
+  const seoDescription = `${baseDescription}｜远路播客英语双语字幕精听与听写`;
+  const canonicalUrl = `https://www.wxkzd.com/episode/${episode.episodeid}`;
+
   return {
-    title: `${episode.title} | ${episode.podcast?.title || "远路播客"}`,
-    description: episode.description?.slice(0, 150) + "...",
+    title: `${episode.title} | ${podcastTitle}`,
+    description: seoDescription,
+    alternates: {
+      canonical: canonicalUrl,
+    },
     openGraph: {
       title: episode.title,
-      description: episode.description || "",
+      description: seoDescription,
+      url: canonicalUrl,
       images: episode.coverUrl ? [episode.coverUrl] : [],
       type: "article",
       // [P1-4] 专享剧集对无权限用户已剥离直链，空值不再写入元信息

@@ -2,6 +2,7 @@ import React, { useRef, useEffect } from "react";
 import DifficultyBadge from "@/components/ui/DifficultyBadge";
 import ProBadge from "@/components/ui/ProBadge";
 import Image from "next/image";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   EllipsisHorizontalIcon,
@@ -306,7 +307,13 @@ export default function EpisodeCard({
                 : "text-base-content group-hover:text-primary-600 dark:group-hover:text-primary-400"
             }`}
           >
-            {episode.title}
+            <Link
+              href={`/episode/${episode.episodeid}`}
+              onClick={(e) => e.stopPropagation()}
+              className="focus:outline-none"
+            >
+              {episode.title}
+            </Link>
           </h3>
           {/* 操作按钮组 (移动端常显，桌面端悬浮显示) */}
           <div className="flex items-center gap-1 shrink-0 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
