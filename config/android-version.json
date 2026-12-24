@@ -1,11 +1,11 @@
 {
-  "latestVersionCode": 2,
-  "latestVersionName": "1.1.0",
+  "latestVersionCode": 3,
+  "latestVersionName": "1.2.0",
   "minSupportedVersionCode": 1,
   "forceUpdate": false,
-  "releaseNotes": "1. 全新升级全屏播放器界面与下滑关闭体验\n2. 优化精听模式字幕定位、单例管理与点词查词\n3. 新增应用内检查更新与一键升级",
-  "apkOssKey": "yuanlu/releases/android/yuanlu-v1.1.0-release.apk",
-  "sha256": "4b2876d2691ae472d41d12e6182a87615cc2e0b960f3fc653203101bdbf3bfd7",
-  "fileSizeBytes": 18831867,
-  "publishedAt": "2026-11-30T14:57:58.201Z"
+  "releaseNotes": "1. 全新升级精读页面：新增顶部状态栏与「逐词」「跟随」「译文」快捷开关（状态持久化）\n2. 全面优化字幕卡片与词级扫光效果，每句底部常驻时间戳、收藏与单句循环\n3. 优化智能视口跟随滚动，新增收藏成功悬浮卡片快捷添加标签与笔记",
+  "apkOssKey": "yuanlu/releases/android/yuanlu-v1.2.0-release.apk",
+  "sha256": "6b993ac3882282db9efc57b27f20db58fe9a5ea9d767e9f41475389c2e881c18",
+  "fileSizeBytes": 18848251,
+  "publishedAt": "2026-12-24T14:46:13.343Z"
 }
