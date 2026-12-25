@@ -1,11 +1,11 @@
 {
-  "latestVersionCode": 3,
-  "latestVersionName": "1.2.0",
+  "latestVersionCode": 4,
+  "latestVersionName": "1.3.0",
   "minSupportedVersionCode": 1,
   "forceUpdate": false,
-  "releaseNotes": "1. 全新升级精读页面：新增顶部状态栏与「逐词」「跟随」「译文」快捷开关（状态持久化）\n2. 全面优化字幕卡片与词级扫光效果，每句底部常驻时间戳、收藏与单句循环\n3. 优化智能视口跟随滚动，新增收藏成功悬浮卡片快捷添加标签与笔记",
-  "apkOssKey": "yuanlu/releases/android/yuanlu-v1.2.0-release.apk",
-  "sha256": "6b993ac3882282db9efc57b27f20db58fe9a5ea9d767e9f41475389c2e881c18",
-  "fileSizeBytes": 18848251,
-  "publishedAt": "2026-12-24T14:46:13.343Z"
+  "releaseNotes": "1. 全新重构「AI 精讲本集」扁平化学习面板\n2. 难点词汇预扫新增英音/美音发音与查词收藏，长难句与跟读句新增译文、原声朗读与句子收藏\n3. 支持在精讲句中点击任意单词查词，查词收藏生词后自动关闭弹窗",
+  "apkOssKey": "yuanlu/releases/android/yuanlu-v1.3.0-release.apk",
+  "sha256": "2166f86f982d214d53b23e9e6725c4cd31427a2733713c9fef98ea2532e0e3ef",
+  "fileSizeBytes": 18881019,
+  "publishedAt": "2026-12-25T14:42:38.026Z"
 }
