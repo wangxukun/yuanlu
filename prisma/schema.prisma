@@ -1005,3 +1005,30 @@ model blind_train_log {
   @@id([userid, clipid, day, level])
   @@index([userid, day, level, position(sort: Desc)], map: "blind_train_progress")
 }
+
+/// Bilibili Toy EarBench cross-platform diagnostic report claim code (additive).
+model toy_report_code {
+  code            String    @id @db.VarChar(12)
+  toyOpenId       String    @db.VarChar(128)
+  payloadJson     Json
+  claimedByUserId String?
+  claimedAt       DateTime? @db.Timestamptz(6)
+  expiresAt       DateTime  @db.Timestamptz(6)
+  createdAt       DateTime  @default(now()) @db.Timestamptz(6)
+
+  @@index([toyOpenId, createdAt(sort: Desc)])
+  @@index([expiresAt])
+}
+
+/// Daily per-player Youdao AI phoneme evaluation counter for Bilibili Toy EarBench (additive).
+model toy_speech_usage {
+  id        String   @id @default(cuid())
+  toyOpenId String   @db.VarChar(128)
+  day       DateTime @db.Date
+  count     Int      @default(0)
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @db.Timestamptz(6)
+
+  @@unique([toyOpenId, day])
+  @@index([day])
+}
